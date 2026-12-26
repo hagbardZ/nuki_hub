@@ -350,6 +350,28 @@ const std::vector<int> Gpio::getDisabledPins() const
         disabledPins.push_back(_preferences->getInt(preference_cred_bypass_gpio_low, -1));
     }
 
+#ifdef NUKI_KNX_ENABLED
+    if (_preferences->getBool(preference_knx_enabled, false))
+    {
+        disabledPins.push_back(_preferences->getInt(preference_knx_uart_rx, 16));
+        disabledPins.push_back(_preferences->getInt(preference_knx_uart_tx, 17));
+#ifdef NUKI_KNX_ETS_ENABLED
+        {
+            const int progBtnPin = _preferences->getInt(preference_knx_prog_btn_pin, 0);
+            if (progBtnPin >= 0)
+            {
+                disabledPins.push_back(progBtnPin);
+            }
+            const int progLedPin = _preferences->getInt(preference_knx_prog_led_pin, 2);
+            if (progLedPin >= 0)
+            {
+                disabledPins.push_back(progLedPin);
+            }
+        }
+#endif
+    }
+#endif
+
     switch(_preferences->getInt(preference_network_hardware, 0))
     {
     case 2:

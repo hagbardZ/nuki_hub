@@ -1,0 +1,156 @@
+# Creating the KNX product file (knxprod) for the esp32-knx-ets build
+
+ETS does not import raw product-database XML — it imports signed `.knxprod`
+files. This directory contains the source from which the `.knxprod` is built:
+
+| File | Purpose |
+|---|---|
+| `nuki_hub_knx_ets.xml` | ETS product-database source (project schema 11). **This is the file to edit and commit.** |
+| `check_knxprod.py` | Verifies the XML matches the firmware constants in `src/KnxBridge.cpp`. |
+| `nuki_hub_knx_ets.knxprod` | Generated, signed product file for ETS import. **Generated — never edit by hand; regenerate from the XML.** |
+
+Product identity defined here and in the firmware (both must match, otherwise
+ETS refuses the download with a manufacturer/application mismatch):
+
+- Manufacturer `0x00FA` — the KNX Association test ID for unregistered/test
+  products. ETS shows this product under manufacturer "KNX Association" and
+  (ETS ≥ 6.3) warns about the unregistered product, but it downloads normally.
+- Product: "Nuki Hub KNX ETS Bridge (ESP32 + nanoBCU)", order no. `NUKIHUB-ETS`
+- Application program: number `20040` (`0x4E48`), version `1`, mask `MV-07B0`
+  (Bau07B0, KNX TP1)
+- Group objects 1–8 (Action, Unlock, Unlatch, Lock'n'Go, State, Binary locked,
+  Door sensor, Battery) and a 1-byte parameter block at offset 0
+  ("Send status telegrams on startup/connect", default Enabled)
+
+## Prerequisites
+
+- **ETS** (5.x or 6.x) installed on the machine used for packing. The packing
+  tools convert the XML using ETS's built-in converter and sign the result;
+  without an ETS installation they cannot create the file.
+- **OpenKNXproducer** *or* **Kaenx-Creator** (see below).
+
+> Without ETS you can still validate the XML (steps 1–2), but packing is
+> skipped: OpenKNXproducer prints `No ETS found, skipped knxprod creation!`
+> and produces no file. This is expected on Linux/CI machines without ETS —
+> pack the `.knxprod` on a Windows machine with ETS (e.g. for a release) and
+> distribute it next to the firmware.
+
+## Step 1: Verify the XML against the firmware
+
+```bash
+python3 knxprod/check_knxprod.py
+```
+
+This checks manufacturer ID, application number/version, mask, the eight
+group objects with their flags/DPTs, and the parameter block against the
+`KNX_ETS_*` constants in `src/KnxBridge.cpp`. It must pass before packing;
+after any change to either side, re-run it.
+
+## Step 2: Sanity-check with OpenKNXproducer (optional)
+
+```text
+OpenKNXproducer check nuki_hub_knx_ets.xml
+```
+
+All checks (Union-Integrity, Parameter/ComObject uniqueness, RefId
+comparisons, Id format, memory size, …) must report `OK`. A trailing
+`Validation against ... Xsd-File not found!` line only means the optional
+XSD validation file was not found next to the XML; the sanity checks above
+it are the relevant result (`-N` / `--NoXsd` skips the XSD search for the
+`knxprod` verb).
+
+## Step 3: Get OpenKNXproducer
+
+From <https://github.com/OpenKNX/OpenKNXproducer/releases> download
+`OpenKNXproducer-<version>.zip` and unpack it. Relevant binaries inside the
+zip (self-contained, no separate .NET install needed):
+
+- Windows: `tools/Windows/OpenKNXproducer-x64.exe`
+- Linux: `tools/Linux/x64/OpenKNXproducer` (packing still needs ETS, see above)
+- macOS: `tools/MacOS/x64/OpenKNXproducer`
+
+## Step 4: Pack the .knxprod
+
+Run from the repository root (adjust the producer path to your unpack dir):
+
+```text
+OpenKNXproducer knxprod -o knxprod/nuki_hub_knx_ets.knxprod knxprod/nuki_hub_knx_ets.xml
+```
+
+The `knxprod` verb converts the XML with the installed ETS converter, signs
+it, and writes the `.knxprod`. Success looks like the file being written with
+no `skipped`/`Error` lines; verify the result exists and is a readable zip:
+
+```bash
+ls -lh knxprod/nuki_hub_knx_ets.knxprod
+python3 -c "import zipfile; print(zipfile.ZipFile('knxprod/nuki_hub_knx_ets.knxprod').namelist())"
+```
+
+Use the `create` verb instead only if you also want the generated C header
+and full include processing:
+
+```text
+OpenKNXproducer create knxprod/nuki_hub_knx_ets.xml
+```
+
+The firmware does not consume the generated header (its constants are
+maintained in `src/KnxBridge.cpp` and cross-checked by `check_knxprod.py`),
+so for this project the `knxprod` verb above is the release path.
+
+### Alternative: Kaenx-Creator
+
+[Kaenx-Creator](https://github.com/OpenKNX/Kaenx-Creator) (Windows GUI) can
+open `nuki_hub_knx_ets.xml` and export a `.knxprod` from its menus. Use it if
+you prefer editing the product database graphically; the identity values
+above must not change in the process (re-run `check_knxprod.py` afterwards).
+
+## Step 5: Import into ETS and commission
+
+1. ETS → Catalog → **Import** → select `nuki_hub_knx_ets.knxprod`. The product
+   appears under manufacturer **KNX Association** (test ID `0x00FA`) as
+   "Nuki Hub KNX ETS Bridge". ETS ≥ 6.3 shows an unregistered-product warning
+   (yellow exclamation mark) and disallows copy/paste of the device; download
+   and parameterization work normally.
+2. Flash the `esp32-knx-ets` firmware, pair the Nuki device, enable the KNX
+   bridge in "KNX Configuration" (UART pins, programming button/LED pins),
+   and reboot via Save.
+3. Add the device to the project topology on the TP line, assign the
+   individual address, link group objects 1–8 to your group addresses, set
+   the parameter if needed, then enable programming mode (physical button,
+   web toggle link, or ETS) and download (individual address + application).
+   See [`../KNX.md`](../KNX.md), "ETS programming (esp32-knx-ets build)", for the full
+   commissioning sequence and troubleshooting.
+
+## Versioning rules
+
+Change these **together in the XML, the firmware constants, and the packed
+`.knxprod`**, then re-download the application in ETS:
+
+| Change | Bump |
+|---|---|
+| Any change to application identity, group objects, DPTs/flags, parameter layout, or load procedures | `ApplicationVersion` in the XML **and** `KNX_ETS_APPLICATION_VERSION` in `src/KnxBridge.cpp`, then repack and re-import the `.knxprod` |
+| Storage layout change that must invalidate previously downloaded ETS tables (e.g. group-object order/DPT changes) | Additionally `KNX_ETS_DEVICE_VERSION` in the firmware (forces "ETS has to reprogram PA and application" until re-download) |
+| Using a real, assigned manufacturer ID instead of the `0x00FA` test ID | Manufacturer `RefId`, all `M-00FA_…` IDs, `KNX_ETS_MANUFACTURER_ID`, and the hardware-type/serial defaults in the firmware — and obtain KNX Association registration/certification before distributing under that ID |
+
+Never reuse an application version for different content: ETS decides from
+the version whether a re-download is needed, and the device stores the
+downloaded prog-version (`00FA 4E48 <version>`) to compare.
+
+## Troubleshooting packing
+
+- **`No ETS found, skipped knxprod creation!`** — no ETS installation was
+  found by the producer. Install ETS on that machine; there is no way to
+  pack a signed `.knxprod` without the ETS converter.
+- **`Xsd-File not found!`** — only the optional XSD validation was skipped.
+  With ETS installed the conversion/signature step still runs; use `-N` to
+  silence the search.
+- **ETS refuses the download ("device is from another manufacturer /
+  application")** — firmware and `.knxprod` identity mismatch. Re-run
+  `python3 knxprod/check_knxprod.py`, rebuild the firmware
+  (`pio run -e esp32-knx-ets`), repack, and re-import; then download the
+  application again (not just the individual address).
+- **ETS imports the product but the device never appears in programming
+  mode** — this is a bus/device issue, not a product-file issue: check the
+  nanoBCU wiring/power (see [`../KNX.md`](../KNX.md) "Hardware"), UART pins and programming
+  button/LED pins in "KNX Configuration", and that the ETS interface is on
+  the same TP line.

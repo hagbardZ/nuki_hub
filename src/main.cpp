@@ -43,6 +43,7 @@ bool nuki_hub_https_server_enabled = false;
 #include "SerialReader.h"
 #include "NukiWrapper.h"
 #include "NukiNetworkLock.h"
+#include "KnxBridge.h"
 #include "NukiOpenerWrapper.h"
 #include "Gpio.h"
 #include "CharBuffer.h"
@@ -68,6 +69,7 @@ BleScanner::Scanner* bleScanner = nullptr;
 NukiWrapper* nuki = nullptr;
 NukiOfficial* nukiOfficial = nullptr;
 NukiOpenerWrapper* nukiOpener = nullptr;
+KnxBridge* knxBridge = nullptr;
 NukiDeviceId* deviceIdLock = nullptr;
 NukiDeviceId* deviceIdOpener = nullptr;
 Gpio* gpio = nullptr;
@@ -84,6 +86,7 @@ uint8_t openerRestartControllerCount = 0;
 char16_t buffer_size = CHAR_BUFFER_SIZE;
 
 TaskHandle_t nukiTaskHandle = nullptr;
+TaskHandle_t knxTaskHandle = nullptr;
 
 int64_t restartTs = (pow(2,63) - (5 * 1000 * 60000)) / 1000;
 
@@ -1331,6 +1334,18 @@ void processNukiTask()
     processOpener();
 }
 
+void knxTask(void *pvParameters)
+{
+    while (true)
+    {
+        if (knxBridge != nullptr)
+        {
+            knxBridge->update();
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+}
+
 void nukiTask(void *pvParameters)
 {
     esp_task_wdt_add(NULL);
@@ -1509,6 +1524,10 @@ void setupTasks(bool ota)
         if(!network->isApOpen() && (lockEnabled || openerEnabled))
         {
             xTaskCreatePinnedToCore(nukiTask, "nuki", preferences->getInt(preference_task_size_nuki, NUKI_TASK_SIZE), NULL, 2, &nukiTaskHandle, 0);
+        }
+        if(knxBridge != nullptr && knxBridge->enabled())
+        {
+            xTaskCreatePinnedToCore(knxTask, "knx", 8192, NULL, 2, &knxTaskHandle, (espCores > 1) ? 1 : 0);
         }
 #endif
     }
@@ -1803,6 +1822,12 @@ void setup()
 
         nukiOpener = new NukiOpenerWrapper("NukiHub", deviceIdOpener, bleScanner, networkOpener, gpio, preferences, CharBuffer::get(), buffer_size);
         nukiOpener->initialize();
+    }
+
+    if(preferences->getBool(preference_knx_enabled, false) && (lockEnabled || openerEnabled))
+    {
+        knxBridge = new KnxBridge(preferences, nuki, nukiOpener, network);
+        knxBridge->initialize();
     }
 
     bleDone = true;

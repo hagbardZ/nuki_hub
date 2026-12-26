@@ -26,6 +26,10 @@
 extern const uint8_t x509_crt_imported_bundle_bin_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t x509_crt_imported_bundle_bin_end[]   asm("_binary_x509_crt_bundle_end");
 extern bool timeSynced;
+#ifdef NUKI_KNX_ETS_ENABLED
+#include "KnxBridge.h"
+extern KnxBridge* knxBridge;
+#endif
 
 
 #ifndef NUKI_HUB_UPDATER
@@ -767,6 +771,12 @@ void WebCfgServer::initialize()
             {
                 return buildGpioConfigHtml(request, resp);
             }
+#ifdef NUKI_KNX_ENABLED
+            else if (value == "knxcfg")
+            {
+                return buildKnxConfigHtml(request, resp);
+            }
+#endif
             else if (value == "ledcfg" && _gpio->statusLed().running())
             {
                 return buildStatusLedConfigHtml(request, resp);
@@ -776,6 +786,13 @@ void WebCfgServer::initialize()
                 _gpio->statusLed().checkColors(isParameterTrue(request, "LEDORDER"));
                 return resp->send(200);
             }
+#ifdef NUKI_KNX_ETS_ENABLED
+            else if (value == "knxprog" && knxBridge != nullptr)
+            {
+                knxBridge->toggleProgMode();
+                return buildConfirmHtml(request, resp, "KNX programming mode toggled.", 1, true, "/get?page=knxcfg");
+            }
+#endif
 #ifndef CONFIG_IDF_TARGET_ESP32H2
             else if (value == "wifi")
             {
@@ -1068,6 +1085,17 @@ void WebCfgServer::initialize()
                 restartEsp(RestartReason::GpioConfigurationUpdated);
                 return res;
             }
+#ifdef NUKI_KNX_ENABLED
+            if (value == "saveknxcfg")
+            {
+                processKnxArgs(request);
+                esp_err_t res = buildConfirmHtml(request, resp, "Saving KNX configuration. Restarting.", 3, true);
+                Log->println("Restarting");
+                waitAndProcess(true, 1000);
+                restartEsp(RestartReason::ConfigurationUpdated);
+                return res;
+            }
+#endif
             if (value == "saveledcfg" && _gpio->statusLed().running())
             {
                 processStatusLedArgs(request);
@@ -1840,6 +1868,9 @@ esp_err_t WebCfgServer::buildHtml(PsychicRequest *request, PsychicResponse* resp
     buildNavigationMenuEntry(&response, "Access Level Configuration", "/get?page=acclvl");
     buildNavigationMenuEntry(&response, "Credentials", "/get?page=cred");
     buildNavigationMenuEntry(&response, "GPIO Configuration", "/get?page=gpiocfg");
+#ifdef NUKI_KNX_ENABLED
+    buildNavigationMenuEntry(&response, "KNX Configuration", "/get?page=knxcfg");
+#endif
     if(_gpio->statusLed().running())
     {
         buildNavigationMenuEntry(&response, "Status LED", "/get?page=ledcfg");

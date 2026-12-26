@@ -118,6 +118,20 @@
 #define preference_opener_force_id (char*)"opForceId"
 #define preference_opener_force_keypad (char*)"opForceKp"
 #define preference_admin_secret (char*)"adminsecret"
+#define preference_knx_enabled (char*)"knxEna"
+#define preference_knx_ia (char*)"knxIA"
+#define preference_knx_uart_rx (char*)"knxUartRx"
+#define preference_knx_uart_tx (char*)"knxUartTx"
+#define preference_knx_ga_action (char*)"knxGAAct"
+#define preference_knx_ga_unlock (char*)"knxGAUnl"
+#define preference_knx_ga_unlatch (char*)"knxGAUnla"
+#define preference_knx_ga_lockngo (char*)"knxGALngo"
+#define preference_knx_ga_state (char*)"knxGASt"
+#define preference_knx_ga_binary (char*)"knxGABin"
+#define preference_knx_ga_door (char*)"knxGADoor"
+#define preference_knx_ga_battery (char*)"knxGABatt"
+#define preference_knx_prog_btn_pin (char*)"knxPrgBtn"
+#define preference_knx_prog_led_pin (char*)"knxPrgLed"
 
 //REQUIRE SERVICES RELOAD
 #define preference_lock_enabled (char*)"lockena"
@@ -288,6 +302,16 @@ inline void initPreferences(Preferences* preferences)
         preferences->putBool(preference_publish_config, false);
         preferences->putBool(preference_config_from_mqtt, false);
         preferences->putBool(preference_force_hosted_update, false);
+        preferences->putBool(preference_knx_enabled, false);
+        preferences->putString(preference_knx_ia, "1.1.250");
+        preferences->putString(preference_knx_ga_action, "");
+        preferences->putString(preference_knx_ga_unlock, "");
+        preferences->putString(preference_knx_ga_unlatch, "");
+        preferences->putString(preference_knx_ga_lockngo, "");
+        preferences->putString(preference_knx_ga_state, "");
+        preferences->putString(preference_knx_ga_binary, "");
+        preferences->putString(preference_knx_ga_door, "");
+        preferences->putString(preference_knx_ga_battery, "");
 
         preferences->putInt(preference_mqtt_broker_port, 1883);
         preferences->putInt(preference_setup_hidden, 0);
@@ -320,6 +344,10 @@ inline void initPreferences(Preferences* preferences)
         preferences->putInt(preference_cred_session_lifetime_totp_remember, 720);
         preferences->putInt(preference_cred_bypass_gpio_high, -1);
         preferences->putInt(preference_cred_bypass_gpio_low, -1);
+        preferences->putInt(preference_knx_uart_rx, 16);
+        preferences->putInt(preference_knx_uart_tx, 17);
+        preferences->putInt(preference_knx_prog_btn_pin, 0);
+        preferences->putInt(preference_knx_prog_led_pin, 2);
 
 #ifndef CONFIG_IDF_TARGET_ESP32H2
         WiFi.begin();
@@ -607,7 +635,10 @@ private:
         preference_cred_duo_approval, preference_cred_bypass_boot_btn_enabled, preference_cred_bypass_gpio_high, preference_cred_bypass_gpio_low, preference_publish_config,
         preference_config_from_mqtt, preference_totp_secret, preference_cred_session_lifetime_totp, preference_cred_session_lifetime_totp_remember, preference_bypass_secret,
         preference_admin_secret, preference_ble_general_timeout, preference_ble_command_timeout, preference_force_hosted_update, preference_setup_hidden, preference_ota_image_keep, preference_devices_chosen,
-        preference_status_led_brightness, preference_status_led_order, preference_status_led_device_state
+        preference_status_led_brightness, preference_status_led_order, preference_status_led_device_state,
+        preference_knx_enabled, preference_knx_ia, preference_knx_uart_rx, preference_knx_uart_tx, preference_knx_prog_btn_pin, preference_knx_prog_led_pin,
+        preference_knx_ga_action, preference_knx_ga_unlock, preference_knx_ga_unlatch, preference_knx_ga_lockngo,
+        preference_knx_ga_state, preference_knx_ga_binary, preference_knx_ga_door, preference_knx_ga_battery
     };
     std::vector<char*> _redact =
     {
@@ -629,7 +660,8 @@ private:
         preference_debug_connect, preference_debug_communication, preference_debug_readable_data, preference_debug_hex_data, preference_debug_command, preference_debug_mqtt_client,
         preference_lock_force_id, preference_lock_force_doorsensor, preference_lock_force_keypad, preference_opener_force_id, preference_opener_force_keypad, preference_mqtt_ssl_enabled,
         preference_hybrid_reboot_on_disconnect, preference_lock_gemini_enabled, preference_enable_debug_mode, preference_cred_duo_enabled, preference_cred_duo_approval,
-        preference_publish_config, preference_config_from_mqtt, preference_force_hosted_update, preference_devices_chosen, preference_status_led_device_state
+        preference_publish_config, preference_config_from_mqtt, preference_force_hosted_update, preference_devices_chosen, preference_status_led_device_state,
+        preference_knx_enabled
     };
     std::vector<char*> _bytePrefs =
     {
@@ -651,7 +683,7 @@ private:
         preference_cred_session_lifetime, preference_cred_session_lifetime_remember, preference_cred_session_lifetime_duo, preference_cred_session_lifetime_duo_remember,
         preference_cred_bypass_gpio_high, preference_cred_bypass_gpio_low, preference_cred_session_lifetime_totp, preference_cred_session_lifetime_totp_remember,
         preference_ble_general_timeout, preference_ble_command_timeout, preference_setup_hidden, preference_status_led_brightness,
-        preference_status_led_order, preference_auth_max_entries
+        preference_status_led_order, preference_auth_max_entries, preference_knx_uart_rx, preference_knx_uart_tx, preference_knx_prog_btn_pin, preference_knx_prog_led_pin
     };
     std::vector<char*> _uintPrefs =
     {

@@ -123,6 +123,13 @@
 
 #define mqtt_topic_hybrid_state (char*)"/hybridConnected"
 
+#define mqtt_topic_knx_connected (char*)"/knx/connected"
+#define mqtt_topic_knx_chip (char*)"/knx/chip"
+#define mqtt_topic_knx_baud (char*)"/knx/baudRate"
+#define mqtt_topic_knx_ets_configured (char*)"/knx/etsConfigured"
+#define mqtt_topic_knx_ets_prog_mode (char*)"/knx/etsProgMode"
+#define mqtt_topic_knx_ia (char*)"/knx/individualAddress"
+
 #define mqtt_topic_gpio_prefix (char*)"/gpio"
 #define mqtt_topic_gpio_pin (char*)"/pin_"
 #define mqtt_topic_gpio_role (char*)"/role"

@@ -84,6 +84,7 @@ private:
     void processAdvancedArgs(PsychicRequest *request, ProcessArgsState& state, String& message);
     void processGpioArgs(PsychicRequest *request, PsychicResponse* resp);
     void processStatusLedArgs(PsychicRequest *request);
+    void processKnxArgs(PsychicRequest *request);
     esp_err_t buildHtml(PsychicRequest *request, PsychicResponse* resp);
     esp_err_t buildAccLvlHtml(PsychicRequest *request, PsychicResponse* resp);
     esp_err_t buildCredHtml(PsychicRequest *request, PsychicResponse* resp);
@@ -99,6 +100,7 @@ private:
     void printDeviceSelection(PsychicStreamResponse* response);
     void printAccessory(PsychicStreamResponse* response, const char* token, const char* description, bool forced, bool paired, bool detected);
     esp_err_t buildGpioConfigHtml(PsychicRequest *request, PsychicResponse* resp);
+    esp_err_t buildKnxConfigHtml(PsychicRequest *request, PsychicResponse* resp);
     esp_err_t buildStatusLedConfigHtml(PsychicRequest *request, PsychicResponse* resp);
 #ifndef CONFIG_IDF_TARGET_ESP32H2
     esp_err_t buildConfigureWifiHtml(PsychicRequest *request, PsychicResponse* resp);

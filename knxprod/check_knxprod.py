@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that knxprod/nuki_hub_knx_ets.xml matches the firmware constants
 in src/KnxBridge.cpp (manufacturer, application number/version, mask,
-group objects 1..8, parameter block size/offset). Exits non-zero on drift.
+group objects 1..8, 5-byte parameter block). Exits non-zero on drift.
 
 Usage: python3 knxprod/check_knxprod.py [path-to-xml] [path-to-KnxBridge.cpp]
 """
@@ -54,17 +54,54 @@ def main():
     check(int(app.get("ApplicationVersion")) == cpp_const(cpp, "KNX_ETS_APPLICATION_VERSION"),
           "ApplicationVersion does not match KNX_ETS_APPLICATION_VERSION")
     check(app.get("MaskVersion") == "MV-07B0", "MaskVersion must be MV-07B0 (Bau07B0/TP1)")
-    check(cpp_const(cpp, "KNX_ETS_PARAM_SEND_ON_INIT") == 0,
-          "KNX_ETS_PARAM_SEND_ON_INIT must be parameter byte 0")
+    check(cpp_const(cpp, "KNX_ETS_DEVICE_VERSION") == 2,
+          "KNX_ETS_DEVICE_VERSION must be 2 (parameter block layout v2)")
+
+    param_offsets = {
+        "KNX_ETS_PARAM_SEND_ON_INIT": 0,
+        "KNX_ETS_PARAM_ACTION_POLARITY": 1,
+        "KNX_ETS_PARAM_ALLOW_UNLOCK": 2,
+        "KNX_ETS_PARAM_ALLOW_UNLATCH": 2,
+        "KNX_ETS_PARAM_ALLOW_LOCKNGO": 2,
+        "KNX_ETS_PARAM_IGNORE_REPEATS": 3,
+        "KNX_ETS_PARAM_STATUS_STARTUP_DELAY": 4,
+    }
+    for name, offset in param_offsets.items():
+        check(cpp_const(cpp, name) == offset, f"{name} must be parameter byte {offset}")
 
     segment = one(root, ".//k:RelativeSegment")
-    check(segment.get("Size") == "1" and segment.get("Offset") == "0",
-          "parameter RelativeSegment must be Offset 0, Size 1")
-    param = one(root, ".//k:Parameter")
-    mem = one(param, "k:Memory")
-    check(mem.get("Offset") == "0" and mem.get("BitOffset") == "0",
-          "parameter must be at Offset 0, BitOffset 0")
-    check(param.get("Value") == "1", "SendStatusOnInit default must be 1 (Enabled)")
+    check(segment.get("Size") == "5" and segment.get("Offset") == "0",
+          "parameter RelativeSegment must be Offset 0, Size 5")
+    for proc in findall(root, ".//k:LoadProcedure"):
+        for ctrl in findall(proc, ".//k:LdCtrlRelSegment"):
+            check(ctrl.get("Size") == "5", "LdCtrlRelSegment must be Size 5")
+        for ctrl in findall(proc, ".//k:LdCtrlWriteRelMem"):
+            check(ctrl.get("Size") == "5" and ctrl.get("Offset") == "0",
+                  "LdCtrlWriteRelMem must be Offset 0, Size 5")
+
+    params = {p.get("Name"): p for p in findall(root, ".//k:Parameter")}
+    expected_params = {
+        "SendStatusOnInit": ("PT-sendOnInit", 0, "0", "1"),
+        "ActionPolarity": ("PT-actionPolarity", 1, "0", "0"),
+        "AllowUnlock": ("PT-commandAllow", 2, "0", "1"),
+        "AllowUnlatch": ("PT-commandAllow", 2, "1", "1"),
+        "AllowLockNgo": ("PT-commandAllow", 2, "2", "1"),
+        "IgnoreRepeatedCommands": ("PT-ignoreRepeats", 3, "0", "0"),
+        "StatusStartupDelay": ("PT-statusDelay", 4, "0", "0"),
+    }
+    check(sorted(params) == sorted(expected_params),
+          f"parameters must be {sorted(expected_params)}, got {sorted(params)}")
+    for name, (ptype, offset, bit_offset, default) in expected_params.items():
+        p = params.get(name)
+        if p is None:
+            continue
+        check(p.get("ParameterType") == f"M-00FA_A-4E48-01-0000_{ptype}",
+              f"{name}: wrong ParameterType {p.get('ParameterType')!r}")
+        check(p.get("Value") == default, f"{name}: Value={p.get('Value')!r}, expected {default!r}")
+        mem = one(p, "k:Memory")
+        check(mem.get("CodeSegment") == "M-00FA_A-4E48-01-0000_RS-04-00000" and
+              mem.get("Offset") == str(offset) and mem.get("BitOffset") == bit_offset,
+              f"{name}: Memory must be Offset {offset}, BitOffset {bit_offset}")
 
     objects = {int(o.get("Number")): o for o in findall(root, ".//k:ComObject")}
     check(sorted(objects) == list(range(1, 9)), f"group objects must be 1..8, got {sorted(objects)}")
@@ -90,7 +127,7 @@ def main():
     # Every ComObject/Parameter must be referenced from the parameter block.
     block_refs = {e.get("RefId") for e in findall(root, ".//k:ParameterBlock/*")}
     check(len(findall(root, ".//k:ComObjectRefRef")) == 8, "ParameterBlock must reference 8 ComObjects")
-    check(len(findall(root, ".//k:ParameterRefRef")) == 1, "ParameterBlock must reference 1 Parameter")
+    check(len(findall(root, ".//k:ParameterRefRef")) == 7, "ParameterBlock must reference 7 Parameters")
     for ref in findall(root, ".//k:ComObjectRef") + findall(root, ".//k:ParameterRef"):
         check(ref.get("Id") in block_refs, f"{ref.get('Id')} is not referenced by the ParameterBlock")
 

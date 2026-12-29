@@ -117,6 +117,7 @@ private:
     bool registerEtsGroupObjects(); // false when the ETS group-object table is too small
     void snapshotEtsGroupAddresses();
     void publishEtsState(bool configured);
+    void armStatusStartupDelay();
     void onEtsGroupObjectUpdated(uint16_t asap);
 
     Preferences* _preferences = nullptr;
@@ -149,6 +150,9 @@ private:
     int _progBtnRawLevel = -1;          // last raw level read from the button pin
     int _progBtnStableLevel = -1;       // debounced level (HIGH = released)
     uint32_t _progBtnChangedAtMs = 0;   // millis() of the last raw level change
+    int _etsLastInputValue[4] = {-1, -1, -1, -1}; // GOs 1..4, -1 = no telegram yet
+    bool _etsStatusDelayPending = false; // startup status delay armed
+    uint32_t _etsStatusDelayUntilMs = 0; // millis() deadline for the startup status delay
 
     // Set from the data-link frame callback, consumed in update().
     std::atomic<bool> _readState{false};

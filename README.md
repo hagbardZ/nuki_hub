@@ -21,6 +21,7 @@ An independent Android port (smart locks only, running on an always-on tablet or
 - Tested stable builds are provided for the ESP32, ESP32-S3, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61 module and ESP32-H2.
 - A build for ESP32-P4 with the ESP32-C6 is provided but has stability issues, and is not recommended
 - Untested builds are provided for the ESP32-Solo1, ESP32-S31 and ESP32-P4 with the ESP32-C5 module (as the developers don't own these devices).
+- The [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero) (ESP32-S3FH4R2, 4 MB flash, 2 MB Quad SPI PSRAM, native USB/CDC) is supported by the regular `esp32-s3` image (not `esp32-s3-oct` or `esp32-s3-nopsram`). To enter download mode, hold BOOT (GPIO0) while connecting the USB-C cable; on Linux it appears as a USB JTAG serial debug unit, e.g. `/dev/ttyACM0`.
 
 <b>Not supported ESP32 devices:</b>
 - The ESP32-S2 has no built-in BLE and as such can't run Nuki Hub.
@@ -205,11 +206,11 @@ When pairing is successful, the web interface should show "Paired: Yes".<br>
 Hybrid mode allows you to use the official Nuki MQTT implementation on a Nuki Lock 3.0 Pro, Nuki Lock 4.0, Nuki Lock 4.0 Pro, Nuki Lock 5.0 Pro, Nuki Lock Go or Nuki Lock Ultra in conjunction with Nuki Hub.<br>
 See [hybrid mode](/HYBRID.md) for more information.
 
-## KNX bridge (ESP32-WROOM + OpenKNX nanoBCU, optional)
+## KNX bridge (ESP32 / ESP32-S3 + OpenKNX nanoBCU, optional)
 
-With the dedicated `esp32-knx` build variant, an ESP32-WROOM-32 talks directly to KNX TP1 through an [OpenKNX nanoBCU](https://github.com/OpenKNX/OpenKNX/wiki/NanoBCU) (NCN5120/NCN5121/NCN5130) wired to UART2, and bridges KNX group telegrams to the paired Nuki Lock/Opener (Bluetooth). MQTT and Home Assistant keep working in parallel. All other builds (ESP32-S3/C3/C5/C6/P4, ...) are unchanged and have no KNX support, except the separate `esp32-knx-ets` build variant described below.
+With the dedicated `esp32-knx`, `esp32-knx-ets` and `esp32-s3-knx-ets` build variants, an ESP32-WROOM-32 or an ESP32-S3 (e.g. [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero)) talks directly to KNX TP1 through an [OpenKNX nanoBCU](https://github.com/OpenKNX/OpenKNX/wiki/NanoBCU) (NCN5120/NCN5121/NCN5130) wired to UART2, and bridges KNX group telegrams to the paired Nuki Lock/Opener (Bluetooth). MQTT and Home Assistant keep working in parallel. All other builds (ESP32-S3/C3/C5/C6/P4, ...) are unchanged and have no KNX support.
 
-The TP data-link layer is the OpenKNX stack's TPUart layer ([OpenKNX/tpuart](https://github.com/OpenKNX/tpuart) 2.1.0, the same layer the OpenKNX `knx` stack's Bau07B0 uses on TP): it detects the NCN5120 baud rate (19200/38400 baud, 8E1), identifies the chip and handles repetitions/acknowledgement. Group telegrams are handled directly — there is no ETS programming and no Bau07B0 group-object table. The individual address and the group addresses are configured in the Nuki Hub web interface ("KNX Configuration", see below); in ETS you only create the group addresses and link them to your switches/logic. On the bus the ESP32 acts as a plain KNX TP device with its configured individual address. For ETS programming instead, use the separate `esp32-knx-ets` build variant (`pio run -e esp32-knx-ets`): it commissions the hub like a regular KNX device (Bau07B0, OpenKNX `knx` stack), with the individual address, group addresses and parameters downloaded from ETS using the product file in `knxprod/`; see [KNX.md](/KNX.md).
+The TP data-link layer is the OpenKNX stack's TPUart layer ([OpenKNX/tpuart](https://github.com/OpenKNX/tpuart) 2.1.0, the same layer the OpenKNX `knx` stack's Bau07B0 uses on TP): it detects the NCN5120 baud rate (19200/38400 baud, 8E1), identifies the chip and handles repetitions/acknowledgement. In the manual `esp32-knx` build, group telegrams are handled directly — there is no ETS programming and no Bau07B0 group-object table. The individual address and the group addresses are configured in the Nuki Hub web interface ("KNX Configuration", see below); in ETS you only create the group addresses and link them to your switches/logic. On the bus the ESP32 acts as a plain KNX TP device with its configured individual address. For ETS programming instead, use `esp32-knx-ets` (`pio run -e esp32-knx-ets`, classic ESP32) or `esp32-s3-knx-ets` (`pio run -e esp32-s3-knx-ets`, ESP32-S3): they commission the hub like a regular KNX device (Bau07B0, OpenKNX `knx` stack), with the individual address, group addresses and parameters downloaded from ETS using the product file in `knxprod/`; see [KNX.md](/KNX.md).
 
 ### KNX hardware wiring
 
@@ -230,6 +231,12 @@ The RX/TX pins are selectable in the web interface (defaults GPIO16/GPIO17, UART
 **Isolation:** if the ESP32 is powered from a supply that is not galvanically related to the KNX bus supply, isolate the UART (e.g. an ADuM1201/ADuM121N between ESP32 and nanoBCU). When the ESP32 is powered from the nanoBCU side, no isolation is needed (but see the power note above).
 
 **Baud rate:** the NCN5120 UART runs at 19200 baud 8E1; nanoBCU V2.10+ can be strapped to 38400 baud 8E1. The firmware detects both automatically, no setting is needed.
+
+### ESP32-S3 / Waveshare ESP32-S3-Zero notes
+
+The `esp32-s3-knx-ets` build uses the same nanoBCU wiring and 3.3 V UART signals as above, with the same firmware defaults: UART2 RX `GPIO16`, UART2 TX `GPIO17`, programming button `GPIO0`, programming LED `GPIO2` (active HIGH); optional button/LED pins accept `-1` to disable. On the Waveshare ESP32-S3-Zero, `GPIO16`/`GPIO17` and the programming button/LED are on solder pads / BOOT button rather than the castellated edge pins, so the KNX wiring must be attached to the solder pads before the first ETS download. `GPIO21` drives the onboard WS2812, `GPIO19`/`GPIO20` are the native USB pins, `GPIO43`/`GPIO44` are UART0, and `GPIO33`–`GPIO37` are not led out (reserved for Octal PSRAM); keep the ceramic antenna unobstructed.
+
+Use the regular `esp32-s3` Quad SPI PSRAM image (`4 MB` flash, `2 MB` PSRAM), not `esp32-s3-oct` or `esp32-s3-nopsram`. The board has no USB-to-UART bridge: hold BOOT (`GPIO0`) while connecting the Type-C cable to enter download mode, then flash via native USB/CDC (`/dev/ttyACM0` on Linux, `/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_...`). Serial runtime logs are also available on `/dev/ttyACM0` at 115200 baud (`ARDUINO_USB_CDC_ON_BOOT=1` on the hardware USB-Serial-JTAG port), so no UART adapter on `GPIO43`/`GPIO44` is needed for logs. See [KNX.md](/KNX.md) for the S3 flashing/packaging commands.
 
 ### Building and flashing the KNX build
 
@@ -259,7 +266,16 @@ For the ETS-programmable variant, build and flash the `esp32-knx-ets` environmen
 pio run -e esp32-knx-ets
 ```
 
-Then create the `.knxprod` product file from `knxprod/nuki_hub_knx_ets.xml` with OpenKNXproducer or Kaenx-Creator on a machine with ETS installed, import it into the ETS catalog, and commission the device from ETS (individual address, group-address links, parameters); see [KNX.md](/KNX.md) and [`knxprod/README.md`](/knxprod/README.md) for the full instructions. The ETS build uses the same nanoBCU wiring; only the UART pins and programming button/LED pins are configured in the web interface.
+For ESP32-S3 boards such as the Waveshare ESP32-S3-Zero, use the `esp32-s3-knx-ets` environment and upload over native USB/CDC (PlatformIO Core ≥ 6.2.0 required):
+
+```bash
+pio run -e esp32-s3-knx-ets
+pio run -t upload -e esp32-s3-knx-ets --upload-port /dev/ttyACM0
+```
+
+If auto-reset does not enter download mode, hold BOOT (`GPIO0`) while connecting the Type-C cable first. For GUI flashers such as ESP-Flasher you can also flash the single merged image `.pio/build/esp32-s3-knx-ets/firmware.factory.bin` at offset `0x0`. Note that `pio_package_post.py` writes both `esp32-s3` and `esp32-s3-knx-ets` to the same `release/esp32s3/` directory — the last build overwrites `nuki_hub_esp32s3.bin` and friends. For release packaging, build the S3 updater first with `pio run -d updater -e updater_esp32-s3` so `updater/release/esp32s3/updater.bin` exists; otherwise `pio_package_post.py` fails copying the updater.
+
+Then create the `.knxprod` product file from `knxprod/nuki_hub_knx_ets.xml` with OpenKNXproducer or Kaenx-Creator on a machine with ETS installed, import it into the ETS catalog, and commission the device from ETS (individual address, group-address links, parameters); see [KNX.md](/KNX.md) and [`knxprod/README.md`](/knxprod/README.md) for the full instructions. Both ETS builds use the same nanoBCU wiring and the same `.knxprod` product file; only the UART pins and programming button/LED pins are configured in the web interface.
 
 ### KNX group addresses
 
@@ -276,7 +292,7 @@ Lock (when a lock is enabled; the action GA controls the opener instead when onl
 | Door sensor | Nuki → KNX | 1.001 | `1` = door open, `0` = door closed (only sent when the sensor state is known) |
 | Battery | Nuki → KNX | 5.001 | Charge level in percent (approximate) |
 
-All status GAs can also be read with GroupValue_Read and are then answered with the current value. Status values are sent on change and once after the TP-UART connection is established.
+All status GAs can also be read with GroupValue_Read and are then answered with the current value. In the manual `esp32-knx` build, status values are sent on change and once after the TP-UART connection is established. In the ETS builds, the initial status send is controlled by `SendStatusOnInit` and `StatusStartupDelay` (see [KNX.md](/KNX.md)).
 
 State octet (lock): `0` = unknown/undefined, `1` = uncalibrated, `2` = locked, `3` = unlocked, `4` = unlatched, `5` = unlocked, lock'n'go active, `6` = locking, `7` = unlocking, `8` = unlatching, `9` = motor blocked.<br>
 State octet (opener): `0` = unknown, `1` = uncalibrated, `2` = locked, `8` = opening, `10` = open, `11` = Ring-to-Open active.
@@ -285,11 +301,13 @@ Example for a wall switch with a three-level GA structure: Action `1/2/1`, State
 
 KNX actions run through the same access-level ACL as MQTT lock actions, so enable the desired lock actions under "[Access Level Configuration](#access-level-configuration)" as well.
 
+In the ETS builds (`esp32-knx-ets`, `esp32-s3-knx-ets`), `ActionPolarity`, the allowed-command bits (`AllowUnlock`, `AllowUnlatch`, `AllowLockNgo`), `IgnoreRepeatedCommands` and `StatusStartupDelay` are commissioned in ETS using the 5-byte parameter block in `knxprod/nuki_hub_knx_ets.xml`; see [KNX.md](/KNX.md).
+
 ### KNX limitations
 
 - Standard TP frames only. Telegrams this bridge sends are short DPT1/DPT5 standard frames; incoming extended frames are ignored.
 - The `esp32-knx` build handles group telegrams only — no point-to-point/transport layer, no ETS programming, no KNX IP. The own individual address is only used as the source address and for acknowledgement of individual telegrams. The separate `esp32-knx-ets` build (same hardware) is ETS-programmable instead: it runs the full OpenKNX `knx` stack (Bau07B0) and ETS assigns the individual address and downloads group addresses/parameters using the product file in `knxprod/`; see [KNX.md](/KNX.md).
-- This build targets the classic ESP32 (ESP32-WROOM-32); other chips keep using their regular builds without KNX support.
+- `esp32-knx` and `esp32-knx-ets` target the classic ESP32 (ESP32-WROOM-32); `esp32-s3-knx-ets` targets ESP32-S3 boards with 4 MB flash and Quad SPI PSRAM such as the Waveshare ESP32-S3-Zero. All other chips keep using their regular builds without KNX support.
 
 See [KNX.md](/KNX.md) for the same information in a standalone page.
 
@@ -548,7 +566,7 @@ Shown in the menu once a GPIO has the role "Output: WS2812 RGB status LED", see 
 
 ### KNX Configuration
 
-Only shown in the `esp32-knx` and `esp32-knx-ets` builds (ESP32-WROOM with OpenKNX nanoBCU on UART2), see "[KNX bridge (ESP32-WROOM + OpenKNX nanoBCU, optional)](#knx-bridge-esp32-wroom--opennx-nanobcu-optional)". Saving reboots the hub (all settings are marked "reboot"); the page also shows whether the TP-UART connection is established, the detected BCU chip and baud rate. In the `esp32-knx-ets` build the individual address and group addresses are not edited here (they are downloaded from ETS) and the page instead shows the ETS programming state and a "Toggle programming mode" link; see the paragraph below this list.
+Only shown in the `esp32-knx`, `esp32-knx-ets` and `esp32-s3-knx-ets` builds (ESP32 / ESP32-S3 with OpenKNX nanoBCU on UART2), see "[KNX bridge (ESP32 / ESP32-S3 + OpenKNX nanoBCU, optional)](#knx-bridge-esp32--esp32-s3--openknx-nanobcu-optional)". Saving reboots the hub (all settings are marked "reboot"); the page also shows whether the TP-UART connection is established, the detected BCU chip and baud rate. In the ETS builds the individual address and group addresses are not edited here (they are downloaded from ETS) and the page instead shows the ETS programming state and a "Toggle programming mode" link; see the paragraph below this list.
 
 - Enable KNX bridge (nanoBCU on UART2): Enable/disable the bridge. Changing this requires a reboot (takes effect after the automatic reboot on save).
 - KNX individual address (area.line.device): The ESP32's own individual address, e.g. `1.1.250`. Must be unique on the KNX bus; `0.0.0` is rejected.
@@ -559,7 +577,7 @@ Only shown in the `esp32-knx` and `esp32-knx-ets` builds (ESP32-WROOM with OpenK
 
 Group addresses use the three-level format (main/middle/device, e.g. `1/2/3`). An empty group address disables that mapping. Invalid addresses/pins are rejected on save and the previous value is kept.
 
-In the `esp32-knx-ets` build this page instead shows the ETS programming state: TP-UART connection/chip/baud, whether the device has been programmed with ETS, the ETS-assigned individual address, the programming-mode state, and the first ETS-linked group address per group object. Only the enable toggle, the UART pins, and the programming button/LED pins (defaults GPIO0/GPIO2, `-1` disables) can be edited here; a "Toggle programming mode" link switches ETS programming mode without a reboot. The individual address, group addresses and parameters are assigned in ETS using the product file in `knxprod/` (see [KNX.md](/KNX.md)).
+In the `esp32-knx-ets` and `esp32-s3-knx-ets` builds this page instead shows the ETS programming state: TP-UART connection/chip/baud, whether the device has been programmed with ETS, the ETS-assigned individual address, the programming-mode state, and the first ETS-linked group address per group object. Only the enable toggle, the UART pins, and the programming button/LED pins (defaults GPIO0/GPIO2, `-1` disables) can be edited here; a "Toggle programming mode" link switches ETS programming mode without a reboot. The individual address, group addresses and parameters are assigned in ETS using the product file in `knxprod/` (see [KNX.md](/KNX.md)).
 
 ### Import/Export Configuration
 
@@ -729,14 +747,14 @@ The maximum entry counts for keypad codes, time control, authorizations and the 
 
 ### KNX
 
-Only available in the `esp32-knx` and `esp32-knx-ets` builds (ESP32-WROOM with OpenKNX nanoBCU). All topics are published retained under the MQTT root path (e.g. `nukihub/knx/...`).
+Only available in the `esp32-knx`, `esp32-knx-ets`, and `esp32-s3-knx-ets` builds (ESP32 / ESP32-S3 with OpenKNX nanoBCU). All topics are published retained under the MQTT root path (e.g. `nukihub/knx/...`).
 
 - knx/connected: 1 when the TP-UART connection to the nanoBCU is established, otherwise 0.
 - knx/chip: Detected BCU chip, e.g. `NCN5130` (`Unknown` until identified).
 - knx/baudRate: Detected UART baud rate to the nanoBCU, e.g. `19200` or `38400`.
-- knx/etsConfigured (esp32-knx-ets only): 1 once ETS has programmed the device, otherwise 0.
-- knx/etsProgMode (esp32-knx-ets only): 1 while ETS programming mode is active, otherwise 0.
-- knx/individualAddress (esp32-knx-ets only): ETS-assigned individual address, e.g. `1.1.250` (`0.0.0` while not programmed).
+- knx/etsConfigured (esp32-knx-ets / esp32-s3-knx-ets only): 1 once ETS has downloaded the application, otherwise 0.
+- knx/etsProgMode (esp32-knx-ets / esp32-s3-knx-ets only): 1 while ETS programming mode is active, otherwise 0.
+- knx/individualAddress (esp32-knx-ets / esp32-s3-knx-ets only): ETS-assigned individual address, e.g. `1.1.250`, published once assigned (even before the full application download); `0.0.0` only while unassigned (`0x0000` or `0xFFFF`).
 
 ## Import and Export Nuki Hub settings over MQTT (BETA)
 

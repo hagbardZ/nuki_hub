@@ -1,4 +1,4 @@
-# Creating the KNX product file (knxprod) for the esp32-knx-ets build
+# Creating the KNX product file (knxprod) for the esp32-knx-ets / esp32-s3-knx-ets builds
 
 ETS does not import raw product-database XML — it imports signed `.knxprod`
 files. This directory contains the source from which the `.knxprod` is built:
@@ -15,12 +15,31 @@ ETS refuses the download with a manufacturer/application mismatch):
 - Manufacturer `0x00FA` — the KNX Association test ID for unregistered/test
   products. ETS shows this product under manufacturer "KNX Association" and
   (ETS ≥ 6.3) warns about the unregistered product, but it downloads normally.
-- Product: "Nuki Hub KNX ETS Bridge (ESP32 + nanoBCU)", order no. `NUKIHUB-ETS`
-- Application program: number `20040` (`0x4E48`), version `1`, mask `MV-07B0`
+- Product: "Nuki Hub KNX ETS Bridge (ESP32 + nanoBCU)" (catalog/application
+  name: "Nuki Hub KNX ETS Bridge"), order no. `NUKIHUB-ETS`; the same product
+  file covers classic ESP32-WROOM-32 (`esp32-knx-ets`) and ESP32-S3 boards
+  such as the Waveshare ESP32-S3-Zero (`esp32-s3-knx-ets`).
+- Application program: number `20040` (`0x4E48`), version `2`, mask `MV-07B0`
   (Bau07B0, KNX TP1)
 - Group objects 1–8 (Action, Unlock, Unlatch, Lock'n'Go, State, Binary locked,
-  Door sensor, Battery) and a 1-byte parameter block at offset 0
-  ("Send status telegrams on startup/connect", default Enabled)
+  Door sensor, Battery) and a 5-byte parameter block at offset 0:
+  - Byte 0: "Send status telegrams on startup/connect" (default Enabled)
+  - Byte 1: "Action / input GA polarity" (default Normal: Action 1 = lock,
+    0 = unlock; opener 1 = Ring-to-Open on; input GAs write 1; Inverted flips
+    Action and input GA values)
+  - Byte 2 (bits 0..2): "Allow unlock/unlatch/lock'n'go via KNX" (all default
+    Enabled; complements the web ACL, Action GA is always allowed)
+  - Byte 3: "Ignore repeated identical input telegrams" (default Disabled)
+  - Byte 4: "Delay status telegrams after startup/connect (0-255 s)" (default
+    `0`; during the delay group objects are still updated for bus reads)
+
+These parameters are downloaded once by Bau07B0 during ETS commissioning and
+are static at runtime; runtime control would require additional group objects.
+KNX-only configuration (without the web interface) is therefore only partial:
+the TP-UART pins and programming button/LED pins must already work before the
+first ETS download (firmware defaults: UART2 RX GPIO16 / TX GPIO17, button
+GPIO0, LED GPIO2, KNX bridge `_enabled=false`), and BLE pairing/Nuki ID plus
+WiFi/MQTT credentials still need a local path (web, serial, or physical button).
 
 ## Prerequisites
 
@@ -111,15 +130,26 @@ above must not change in the process (re-run `check_knxprod.py` afterwards).
    "Nuki Hub KNX ETS Bridge". ETS ≥ 6.3 shows an unregistered-product warning
    (yellow exclamation mark) and disallows copy/paste of the device; download
    and parameterization work normally.
-2. Flash the `esp32-knx-ets` firmware, pair the Nuki device, enable the KNX
-   bridge in "KNX Configuration" (UART pins, programming button/LED pins),
-   and reboot via Save.
+2. Flash the `esp32-knx-ets` (classic ESP32) or `esp32-s3-knx-ets`
+   (ESP32-S3, e.g. Waveshare ESP32-S3-Zero) firmware, pair the Nuki device,
+   enable the KNX bridge in "KNX Configuration" (UART pins, programming
+   button/LED pins), and reboot via Save. For ESP32-S3-Zero, the defaults
+   GPIO16/GPIO17/GPIO0/GPIO2 are solder pads / BOOT button and must be wired
+   before the first ETS download; flash over native USB/CDC (hold BOOT while
+   connecting Type-C if auto-reset fails). For release packaging of
+   `esp32-s3-knx-ets`, build `updater/release/esp32s3/updater.bin` first with
+   `pio run -d updater -e updater_esp32-s3`. Runtime serial logs are on
+   `/dev/ttyACM0` at 115200 baud (`ARDUINO_USB_CDC_ON_BOOT=1` in
+   `boards/nuki-esp32-s3.json`). ETS storage in NVS uses `KNX_FLASH_SIZE=1024`
+   (4096 fails silently because Arduino `EEPROM.commit()` exceeds the NVS
+   single-blob limit of ~4000 bytes).
 3. Add the device to the project topology on the TP line, assign the
    individual address, link group objects 1–8 to your group addresses, set
-   the parameter if needed, then enable programming mode (physical button,
+   the parameters if needed, then enable programming mode (physical button,
    web toggle link, or ETS) and download (individual address + application).
-   See [`../KNX.md`](../KNX.md), "ETS programming (esp32-knx-ets build)", for the full
-   commissioning sequence and troubleshooting.
+   See [`../KNX.md`](../KNX.md), "ETS programming (esp32-knx-ets /
+   esp32-s3-knx-ets build)", for the full commissioning sequence and
+   troubleshooting.
 
 ## Versioning rules
 
@@ -147,10 +177,12 @@ downloaded prog-version (`00FA 4E48 <version>`) to compare.
 - **ETS refuses the download ("device is from another manufacturer /
   application")** — firmware and `.knxprod` identity mismatch. Re-run
   `python3 knxprod/check_knxprod.py`, rebuild the firmware
-  (`pio run -e esp32-knx-ets`), repack, and re-import; then download the
-  application again (not just the individual address).
+  (`pio run -e esp32-knx-ets` or `pio run -e esp32-s3-knx-ets`), repack, and
+  re-import; then download the application again (not just the individual
+  address).
 - **ETS imports the product but the device never appears in programming
   mode** — this is a bus/device issue, not a product-file issue: check the
   nanoBCU wiring/power (see [`../KNX.md`](../KNX.md) "Hardware"), UART pins and programming
-  button/LED pins in "KNX Configuration", and that the ETS interface is on
-  the same TP line.
+  button/LED pins in "KNX Configuration" (on Waveshare ESP32-S3-Zero, the
+  defaults 16/17/0/2 are solder pads / BOOT button), and that the ETS
+  interface is on the same TP line.

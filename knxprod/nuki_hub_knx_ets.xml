@@ -2,9 +2,9 @@
 <!-- Nuki Hub KNX ETS bridge (esp32-knx-ets build): ETS product database source.
      Build the importable .knxprod from this file with OpenKNXproducer or
      Kaenx-Creator (see KNX.md, "ETS programming"). Keep in sync with the
-     constants in src/KnxBridge.cpp (KNX_ETS_MANUFACTURER_ID,
-     KNX_ETS_APPLICATION_NUMBER, KNX_ETS_APPLICATION_VERSION, group objects
-     1..8, 1-byte parameter block); knxprod/check_knxprod.py verifies this. -->
+      constants in src/KnxBridge.cpp (KNX_ETS_MANUFACTURER_ID,
+      KNX_ETS_APPLICATION_NUMBER, KNX_ETS_APPLICATION_VERSION, group objects
+      1..8, 5-byte parameter block); knxprod/check_knxprod.py verifies this. -->
 <KNX xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" CreatedBy="KNX MT" ToolVersion="5.6.407.26745" xmlns="http://knx.org/xml/project/11">
   <ManufacturerData>
     <Manufacturer RefId="M-00FA">
@@ -14,10 +14,10 @@
         </CatalogSection>
       </Catalog>
       <ApplicationPrograms>
-        <ApplicationProgram Id="M-00FA_A-4E48-01-0000" ApplicationNumber="20040" ApplicationVersion="1" ProgramType="ApplicationProgram" MaskVersion="MV-07B0" Name="Nuki Hub KNX ETS Bridge" LoadProcedureStyle="MergedProcedure" PeiType="0" DefaultLanguage="en-US" DynamicTableManagement="false" Linkable="false" MinEtsVersion="4.0">
+        <ApplicationProgram Id="M-00FA_A-4E48-01-0000" ApplicationNumber="20040" ApplicationVersion="2" ProgramType="ApplicationProgram" MaskVersion="MV-07B0" Name="Nuki Hub KNX ETS Bridge" LoadProcedureStyle="MergedProcedure" PeiType="0" DefaultLanguage="en-US" DynamicTableManagement="false" Linkable="false" MinEtsVersion="4.0">
           <Static>
             <Code>
-              <RelativeSegment Id="M-00FA_A-4E48-01-0000_RS-04-00000" Name="Parameters" Offset="0" Size="1" LoadStateMachine="4" />
+              <RelativeSegment Id="M-00FA_A-4E48-01-0000_RS-04-00000" Name="Parameters" Offset="0" Size="5" LoadStateMachine="4" />
             </Code>
             <ParameterTypes>
               <ParameterType Id="M-00FA_A-4E48-01-0000_PT-sendOnInit" Name="sendOnInit">
@@ -26,20 +26,65 @@
                   <Enumeration Text="Enabled" Value="1" Id="M-00FA_A-4E48-01-0000_PT-sendOnInit_EN-1" />
                 </TypeRestriction>
               </ParameterType>
+              <ParameterType Id="M-00FA_A-4E48-01-0000_PT-actionPolarity" Name="actionPolarity">
+                <TypeRestriction Base="Value" SizeInBit="8">
+                  <Enumeration Text="Normal: Action 1 = lock, 0 = unlock; input GAs write 1" Value="0" Id="M-00FA_A-4E48-01-0000_PT-actionPolarity_EN-0" />
+                  <Enumeration Text="Inverted: Action 0 = lock, 1 = unlock; input GAs write 0" Value="1" Id="M-00FA_A-4E48-01-0000_PT-actionPolarity_EN-1" />
+                </TypeRestriction>
+              </ParameterType>
+              <ParameterType Id="M-00FA_A-4E48-01-0000_PT-commandAllow" Name="commandAllow">
+                <TypeRestriction Base="Value" SizeInBit="1">
+                  <Enumeration Text="Disabled" Value="0" Id="M-00FA_A-4E48-01-0000_PT-commandAllow_EN-0" />
+                  <Enumeration Text="Enabled" Value="1" Id="M-00FA_A-4E48-01-0000_PT-commandAllow_EN-1" />
+                </TypeRestriction>
+              </ParameterType>
+              <ParameterType Id="M-00FA_A-4E48-01-0000_PT-ignoreRepeats" Name="ignoreRepeats">
+                <TypeRestriction Base="Value" SizeInBit="8">
+                  <Enumeration Text="Disabled" Value="0" Id="M-00FA_A-4E48-01-0000_PT-ignoreRepeats_EN-0" />
+                  <Enumeration Text="Enabled" Value="1" Id="M-00FA_A-4E48-01-0000_PT-ignoreRepeats_EN-1" />
+                </TypeRestriction>
+              </ParameterType>
+              <ParameterType Id="M-00FA_A-4E48-01-0000_PT-statusDelay" Name="statusDelay">
+                <TypeNumber SizeInBit="8" Type="unsignedInt" minInclusive="0" maxInclusive="255" />
+              </ParameterType>
             </ParameterTypes>
             <Parameters>
               <Parameter Id="M-00FA_A-4E48-01-0000_P-1" Name="SendStatusOnInit" ParameterType="M-00FA_A-4E48-01-0000_PT-sendOnInit" Text="Send status telegrams on startup/connect" Value="1">
                 <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="0" BitOffset="0" />
               </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-2" Name="ActionPolarity" ParameterType="M-00FA_A-4E48-01-0000_PT-actionPolarity" Text="Action / input GA polarity (opener: Ring-to-Open)" Value="0">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="1" BitOffset="0" />
+              </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-3" Name="AllowUnlock" ParameterType="M-00FA_A-4E48-01-0000_PT-commandAllow" Text="Allow unlock via KNX" Value="1">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="2" BitOffset="0" />
+              </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-4" Name="AllowUnlatch" ParameterType="M-00FA_A-4E48-01-0000_PT-commandAllow" Text="Allow unlatch via KNX" Value="1">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="2" BitOffset="1" />
+              </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-5" Name="AllowLockNgo" ParameterType="M-00FA_A-4E48-01-0000_PT-commandAllow" Text="Allow lock'n'go via KNX" Value="1">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="2" BitOffset="2" />
+              </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-6" Name="IgnoreRepeatedCommands" ParameterType="M-00FA_A-4E48-01-0000_PT-ignoreRepeats" Text="Ignore repeated identical input telegrams" Value="0">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="3" BitOffset="0" />
+              </Parameter>
+              <Parameter Id="M-00FA_A-4E48-01-0000_P-7" Name="StatusStartupDelay" ParameterType="M-00FA_A-4E48-01-0000_PT-statusDelay" Text="Delay status telegrams after startup/connect (0-255 s; 0 = no delay)" Value="0">
+                <Memory CodeSegment="M-00FA_A-4E48-01-0000_RS-04-00000" Offset="4" BitOffset="0" />
+              </Parameter>
             </Parameters>
             <ParameterRefs>
               <ParameterRef Id="M-00FA_A-4E48-01-0000_P-1_R-1" RefId="M-00FA_A-4E48-01-0000_P-1" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-2_R-1" RefId="M-00FA_A-4E48-01-0000_P-2" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-3_R-1" RefId="M-00FA_A-4E48-01-0000_P-3" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-4_R-1" RefId="M-00FA_A-4E48-01-0000_P-4" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-5_R-1" RefId="M-00FA_A-4E48-01-0000_P-5" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-6_R-1" RefId="M-00FA_A-4E48-01-0000_P-6" />
+              <ParameterRef Id="M-00FA_A-4E48-01-0000_P-7_R-1" RefId="M-00FA_A-4E48-01-0000_P-7" />
             </ParameterRefs>
             <ComObjectTable>
-              <ComObject Id="M-00FA_A-4E48-01-0000_O-1" Name="Action" Text="Action" Number="1" FunctionText="1 = lock, 0 = unlock (opener: 1 = Ring-to-Open on, 0 = off)" ObjectSize="1 Bit" ReadFlag="Enabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Enabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
-              <ComObject Id="M-00FA_A-4E48-01-0000_O-2" Name="Unlock" Text="Unlock" Number="2" FunctionText="Write 1 = unlock" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
-              <ComObject Id="M-00FA_A-4E48-01-0000_O-3" Name="Unlatch" Text="Unlatch" Number="3" FunctionText="Write 1 = unlatch" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
-              <ComObject Id="M-00FA_A-4E48-01-0000_O-4" Name="LockNGO" Text="Lock'n'Go" Number="4" FunctionText="Write 1 = lock'n'go" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
+              <ComObject Id="M-00FA_A-4E48-01-0000_O-1" Name="Action" Text="Action" Number="1" FunctionText="1 = lock, 0 = unlock (opener: 1 = Ring-to-Open on, 0 = off; 0 = lock when polarity inverted)" ObjectSize="1 Bit" ReadFlag="Enabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Enabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
+              <ComObject Id="M-00FA_A-4E48-01-0000_O-2" Name="Unlock" Text="Unlock" Number="2" FunctionText="Write 1 = unlock (0 when polarity inverted)" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
+              <ComObject Id="M-00FA_A-4E48-01-0000_O-3" Name="Unlatch" Text="Unlatch" Number="3" FunctionText="Write 1 = unlatch (0 when polarity inverted)" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
+              <ComObject Id="M-00FA_A-4E48-01-0000_O-4" Name="LockNGO" Text="Lock'n'Go" Number="4" FunctionText="Write 1 = lock'n'go (0 when polarity inverted)" ObjectSize="1 Bit" ReadFlag="Disabled" WriteFlag="Enabled" CommunicationFlag="Enabled" TransmitFlag="Disabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
               <ComObject Id="M-00FA_A-4E48-01-0000_O-5" Name="State" Text="State" Number="5" FunctionText="Lock state, 1 octet enum, see KNX.md" ObjectSize="1 Byte" ReadFlag="Enabled" WriteFlag="Disabled" CommunicationFlag="Enabled" TransmitFlag="Enabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="" />
               <ComObject Id="M-00FA_A-4E48-01-0000_O-6" Name="BinaryLocked" Text="Binary locked" Number="6" FunctionText="1 = locked/locking, 0 = otherwise" ObjectSize="1 Bit" ReadFlag="Enabled" WriteFlag="Disabled" CommunicationFlag="Enabled" TransmitFlag="Enabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
               <ComObject Id="M-00FA_A-4E48-01-0000_O-7" Name="DoorSensor" Text="Door sensor" Number="7" FunctionText="1 = door open, 0 = door closed" ObjectSize="1 Bit" ReadFlag="Enabled" WriteFlag="Disabled" CommunicationFlag="Enabled" TransmitFlag="Enabled" UpdateFlag="Disabled" ReadOnInitFlag="Disabled" DatapointType="DPST-1-1" />
@@ -59,10 +104,10 @@
             <AssociationTable MaxEntries="65000" />
             <LoadProcedures>
               <LoadProcedure MergeId="2">
-                <LdCtrlRelSegment AppliesTo="full" LsmIdx="4" Size="1" Mode="0" Fill="0" />
+                <LdCtrlRelSegment AppliesTo="full" LsmIdx="4" Size="5" Mode="0" Fill="0" />
               </LoadProcedure>
               <LoadProcedure MergeId="4">
-                <LdCtrlWriteRelMem ObjIdx="4" Offset="0" Size="1" Verify="true" />
+                <LdCtrlWriteRelMem ObjIdx="4" Offset="0" Size="5" Verify="true" />
               </LoadProcedure>
             </LoadProcedures>
             <Options />
@@ -71,6 +116,12 @@
             <ChannelIndependentBlock>
               <ParameterBlock Id="M-00FA_A-4E48-01-0000_PB-1" Name="ParameterPage" Text="General parameters">
                 <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-1_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-2_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-3_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-4_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-5_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-6_R-1" />
+                <ParameterRefRef RefId="M-00FA_A-4E48-01-0000_P-7_R-1" />
                 <ComObjectRefRef RefId="M-00FA_A-4E48-01-0000_O-1_R-1" />
                 <ComObjectRefRef RefId="M-00FA_A-4E48-01-0000_O-2_R-2" />
                 <ComObjectRefRef RefId="M-00FA_A-4E48-01-0000_O-3_R-3" />

@@ -140,6 +140,15 @@ Make sure the checkmarks for all files are enabled.
 - Click "START"
 - The flash process should start. If it doesn't you eventually have to press a button (labeled BOOT or similar) or short the corresponding PIN on the ESP device
 
+Waveshare ESP32-S3-Zero (native USB/CDC)
+--
+- The ESP32-S3-Zero has no USB-to-UART bridge; use the regular ESP32-S3 image (4 MB flash, 2 MB Quad SPI PSRAM, e.g. `esp32-s3` / `esp32-s3-knx-ets`), not `esp32-s3-oct` or `esp32-s3-nopsram`.
+- To enter download mode, hold the BOOT button (GPIO0) while connecting the Type-C cable; release it once the flash starts.
+- On Linux the board appears as `/dev/ttyACM0` ("USB JTAG serial debug unit"), not `/dev/ttyUSB0`; substitute this port in the ESP32-S3 commands in this file, or use `pio run -t upload -e esp32-s3-knx-ets --upload-port /dev/ttyACM0` (PlatformIO Core >= 6.2.0 required).
+- `/dev/ttyACM0` is used for flashing and (with `ARDUINO_USB_CDC_ON_BOOT=1`, enabled in `boards/nuki-esp32-s3.json` via hardware USB-Serial-JTAG) also shows Nuki Hub's runtime serial logs at 115200 baud alongside the ROM bootloader banner. UART0 (TX `GPIO43`, RX `GPIO44`) additionally outputs boot messages if you use a 3.3 V USB-UART adapter.
+- GUI flashers (ESP-Flasher / Espressif Flash Download Tool): a single merged image is built at `.pio/build/esp32-s3-knx-ets/firmware.factory.bin` (flash at `0x0`). Beware that `release/esp32s3/` is shared by `esp32-s3` and `esp32-s3-knx-ets` — whichever was built last supplies `nuki_hub_esp32s3.bin`.
+- Keep the ceramic antenna unobstructed.
+
 
 Howto flash (esptool)
 --

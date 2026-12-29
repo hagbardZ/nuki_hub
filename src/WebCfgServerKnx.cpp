@@ -52,9 +52,10 @@ esp_err_t WebCfgServer::buildKnxConfigHtml(PsychicRequest *request, PsychicRespo
         }
         printParameter(&response, "Programmed with ETS", knxBridge->etsConfigured() ? "Yes" : "No");
         char iaArr[16] = {0};
-        if(knxBridge->etsConfigured())
+        const uint16_t ia = knxBridge->individualAddress();
+        if(ia != 0 && ia != 0xFFFF)
         {
-            KnxBridge::formatIndividualAddress(knxBridge->individualAddress(), iaArr, sizeof(iaArr));
+            KnxBridge::formatIndividualAddress(ia, iaArr, sizeof(iaArr));
         }
         else
         {

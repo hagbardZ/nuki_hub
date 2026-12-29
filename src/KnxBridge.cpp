@@ -33,6 +33,33 @@ public:
     explicit NukiKnxBau(Platform& platform) : Bau07B0(platform) {}
     AddressTableObject& addressTable() { return _addrTable; }
     AssociationTableObject& associationTable() { return _assocTable; }
+
+    void individualAddressWriteIndication(HopCountType hopType, const SecurityControl &secCtrl, uint16_t newaddress) override
+    {
+        print("ETS IA write indication: ");
+        println(newaddress, HEX);
+        Bau07B0::individualAddressWriteIndication(hopType, secCtrl, newaddress);
+        const uint16_t current = deviceObject().individualAddress();
+        print("ETS IA after write: ");
+        println(current, HEX);
+        if(current == newaddress)
+        {
+            memory().writeMemory();
+            println("ETS IA persisted");
+        }
+    }
+
+    void individualAddressSerialNumberWriteIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t newIndividualAddress,
+                                                      uint8_t* knxSerialNumber) override
+    {
+        const uint16_t before = deviceObject().individualAddress();
+        Bau07B0::individualAddressSerialNumberWriteIndication(priority, hopType, secCtrl, newIndividualAddress, knxSerialNumber);
+        if(deviceObject().individualAddress() != before)
+        {
+            memory().writeMemory();
+            println("ETS IA persisted (SerialNumberWrite)");
+        }
+    }
 };
 
 // Ownership: the facade deletes the platform (Esp32Platform); the bau and
@@ -149,15 +176,29 @@ constexpr uint16_t KNX_GO_COUNT = 8;
 // products; a distributed product needs its own assigned manufacturer ID.
 constexpr uint16_t KNX_ETS_MANUFACTURER_ID = 0x00FA;
 constexpr uint16_t KNX_ETS_APPLICATION_NUMBER = 20040; // 0x4E48
-constexpr uint8_t KNX_ETS_APPLICATION_VERSION = 1;
+constexpr uint8_t KNX_ETS_APPLICATION_VERSION = 2;
 // Memory-validity key for the EEPROM-emulated ETS tables: bump when the
-// group-object layout or datapoint types below change (forces ETS re-download).
-constexpr uint16_t KNX_ETS_DEVICE_VERSION = 1;
+// group-object layout, datapoint types or parameter block layout change
+// (forces ETS re-download).
+constexpr uint16_t KNX_ETS_DEVICE_VERSION = 2;
 constexpr uint8_t KNX_ETS_HARDWARE_TYPE[6] = {'N', 'H', 'K', 'E', 'T', 'S'};
-// Parameter byte 0 in the knxprod parameter block (size 1 byte):
-// 1 = send status telegrams once after startup/connect (default), 0 = only
-// update the group objects silently so bus reads still answer correctly.
+// Parameter bytes in the knxprod parameter block (size 5 bytes):
+// byte 0: 1 = send status telegrams once after startup/connect (default), 0 = only
+//         update the group objects silently so bus reads still answer correctly.
+// byte 1: action/input polarity (0 = normal default, 1 = inverted).
+// byte 2: allowed KNX commands (bit 0 = unlock, bit 1 = unlatch, bit 2 = lock'n'go).
+// byte 3: 0 = process every input telegram (default), 1 = ignore repeats.
+// byte 4: status telegram startup delay in seconds (0..255, default 0).
 constexpr uint32_t KNX_ETS_PARAM_SEND_ON_INIT = 0;
+constexpr uint32_t KNX_ETS_PARAM_ACTION_POLARITY = 1;
+constexpr uint32_t KNX_ETS_PARAM_ALLOW_UNLOCK = 2;
+constexpr uint32_t KNX_ETS_PARAM_ALLOW_UNLATCH = 2;
+constexpr uint32_t KNX_ETS_PARAM_ALLOW_LOCKNGO = 2;
+constexpr uint32_t KNX_ETS_PARAM_IGNORE_REPEATS = 3;
+constexpr uint32_t KNX_ETS_PARAM_STATUS_STARTUP_DELAY = 4;
+constexpr uint8_t KNX_ETS_BIT_UNLOCK = 0;
+constexpr uint8_t KNX_ETS_BIT_UNLATCH = 1;
+constexpr uint8_t KNX_ETS_BIT_LOCKNGO = 2;
 
 void knxProgLedNoop()
 {
@@ -572,10 +613,12 @@ void KnxBridge::update()
         publishConnectedState();
         if(isConnected)
         {
+            armStatusStartupDelay();
             Log->printf("KNX ETS: TP-UART connected, chip %s, baud %u\n", chipName(), baudRate());
         }
         else
         {
+            _etsStatusDelayPending = false;
             Log->println("KNX ETS: TP-UART connection lost");
         }
     }
@@ -589,11 +632,13 @@ void KnxBridge::update()
         if(_goReady)
         {
             _cacheValid = false;
+            armStatusStartupDelay();
         }
     }
     else if(!configured && _goReady)
     {
         _goReady = false;
+        _etsStatusDelayPending = false;
     }
 
     _ownIa = _impl->knx->individualAddress();
@@ -605,6 +650,11 @@ void KnxBridge::update()
 
     if(isConnected && configured)
     {
+        if(_etsStatusDelayPending && (int32_t)(millis() - _etsStatusDelayUntilMs) >= 0)
+        {
+            _etsStatusDelayPending = false;
+            _cacheValid = false;
+        }
         publishStatus(false);
     }
 #elif defined(NUKI_KNX_ENABLED)
@@ -694,8 +744,24 @@ bool KnxBridge::registerEtsGroupObjects()
             onEtsGroupObjectUpdated(go.asap());
         });
     }
+    for(int i = 0; i < 4; i++)
+    {
+        _etsLastInputValue[i] = -1;
+    }
     Log->println("KNX ETS: group objects registered (ETS configuration active)");
     return true;
+}
+
+void KnxBridge::armStatusStartupDelay()
+{
+    if(_impl == nullptr || _impl->knx == nullptr || !_impl->knx->configured())
+    {
+        _etsStatusDelayPending = false;
+        return;
+    }
+    const uint32_t delaySec = _impl->knx->paramByte(KNX_ETS_PARAM_STATUS_STARTUP_DELAY);
+    _etsStatusDelayPending = delaySec != 0 && _impl->knx->paramByte(KNX_ETS_PARAM_SEND_ON_INIT) != 0;
+    _etsStatusDelayUntilMs = millis() + delaySec * 1000U;
 }
 
 void KnxBridge::snapshotEtsGroupAddresses()
@@ -727,6 +793,10 @@ void KnxBridge::publishEtsState(bool configured)
     if(configuredValue != _lastEtsConfigured)
     {
         _lastEtsConfigured = configuredValue;
+        print("ETS configured: ");
+        println(configured ? "yes" : "no");
+        print("ETS individual address: ");
+        println(_ownIa, HEX);
         _network->publishBool(_mqttPath, mqtt_topic_knx_ets_configured, configured, true);
         _lastPublishedIa = 0xFFFF;
     }
@@ -736,7 +806,7 @@ void KnxBridge::publishEtsState(bool configured)
         _lastProgModePublished = (int)prog;
         _network->publishBool(_mqttPath, mqtt_topic_knx_ets_prog_mode, prog, true);
     }
-    const uint16_t ia = configured ? _ownIa : 0;
+    const uint16_t ia = (_ownIa != 0 && _ownIa != 0xFFFF) ? _ownIa : 0;
     if(ia != _lastPublishedIa)
     {
         _lastPublishedIa = ia;
@@ -748,11 +818,24 @@ void KnxBridge::publishEtsState(bool configured)
 
 void KnxBridge::onEtsGroupObjectUpdated(uint16_t asap)
 {
-    bool value = false;
+    if(asap < KNX_GO_ACTION || asap > KNX_GO_LOCKNGO || _impl == nullptr || _impl->knx == nullptr)
+    {
+        return;
+    }
+
+    const bool rawValue = (bool)_impl->knx->getGroupObject(asap).value();
+    const int goIndex = asap - KNX_GO_ACTION;
+    const bool ignoreRepeats = _impl->knx->paramByte(KNX_ETS_PARAM_IGNORE_REPEATS) != 0;
+    if(ignoreRepeats && _etsLastInputValue[goIndex] == (rawValue ? 1 : 0))
+    {
+        return;
+    }
+    _etsLastInputValue[goIndex] = rawValue ? 1 : 0;
+
+    const bool value = _impl->knx->paramByte(KNX_ETS_PARAM_ACTION_POLARITY) != 0 ? !rawValue : rawValue;
     switch(asap)
     {
     case KNX_GO_ACTION:
-        value = (bool)_impl->knx->getGroupObject(KNX_GO_ACTION).value();
         if(_nuki != nullptr)
         {
             triggerLockAction(value ? "lock" : "unlock");
@@ -763,26 +846,24 @@ void KnxBridge::onEtsGroupObjectUpdated(uint16_t asap)
         }
         break;
     case KNX_GO_UNLOCK:
-        if((bool)_impl->knx->getGroupObject(KNX_GO_UNLOCK).value())
+        if(value && _impl->knx->paramBit(KNX_ETS_PARAM_ALLOW_UNLOCK, KNX_ETS_BIT_UNLOCK))
         {
             triggerLockAction("unlock");
         }
         break;
     case KNX_GO_UNLATCH:
-        if((bool)_impl->knx->getGroupObject(KNX_GO_UNLATCH).value())
+        if(value && _impl->knx->paramBit(KNX_ETS_PARAM_ALLOW_UNLATCH, KNX_ETS_BIT_UNLATCH))
         {
             triggerLockAction("unlatch");
         }
         break;
     case KNX_GO_LOCKNGO:
-        if((bool)_impl->knx->getGroupObject(KNX_GO_LOCKNGO).value())
+        if(value && _impl->knx->paramBit(KNX_ETS_PARAM_ALLOW_LOCKNGO, KNX_ETS_BIT_LOCKNGO))
         {
             triggerLockAction("lockNgo");
         }
         break;
     default:
-        // Status group objects (5..8) are outputs; bus reads are answered
-        // by the stack from the last published group-object values.
         break;
     }
 }
@@ -1078,10 +1159,11 @@ void KnxBridge::publishStatus(bool force)
     }
 
     // First publish after (re)connect/configuration: send all status objects
-    // once, unless the ETS parameter "send status on startup" is disabled --
-    // then only update the group-object values so bus reads still answer.
+    // once, unless the ETS parameter "send status on startup" is disabled or
+    // the startup delay is still pending -- then only update the group-object
+    // values so bus reads still answer.
     const bool firstPublish = !_cacheValid;
-    const bool sendOnFirstPublish = force || _impl->knx->paramByte(KNX_ETS_PARAM_SEND_ON_INIT) != 0;
+    const bool sendOnFirstPublish = force || (!_etsStatusDelayPending && _impl->knx->paramByte(KNX_ETS_PARAM_SEND_ON_INIT) != 0);
     const auto publishValue = [this, firstPublish, sendOnFirstPublish](GroupObject& go, const KNXValue& value, const Dpt& dpt)
     {
         if(firstPublish)

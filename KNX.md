@@ -6,7 +6,11 @@ ESP32-WROOM-32 or ESP32-S3 (e.g. the
 directly to KNX TP1 through an
 [OpenKNX nanoBCU](https://github.com/OpenKNX/OpenKNX/wiki/NanoBCU)
 (NCN5120/NCN5121/NCN5130) wired to UART2, and bridges KNX group telegrams to the
-paired Nuki Lock/Opener (Bluetooth). MQTT/Home Assistant keep working in parallel.
+paired Nuki Lock/Opener (Bluetooth). On `esp32-knx` and `esp32-knx-ets`,
+MQTT/Home Assistant keep working in parallel. On `esp32-s3-knx-ets`
+(low-power `NUKI_KNX_LOW_POWER` build) MQTT is always OFF and WiFi/Web UI
+follow the GPIO4 strap; see
+"[Low-power setup and first pairing](#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only)".
 
 The TP data-link layer is the OpenKNX stack's TPUart layer
 ([OpenKNX/tpuart](https://github.com/OpenKNX/tpuart), the same layer the OpenKNX
@@ -23,6 +27,218 @@ The separate `esp32-knx-ets` and `esp32-s3-knx-ets` builds instead run the full
 OpenKNX `knx` stack (Bau07B0) on the same layer and are programmed from ETS
 like a regular KNX device; see
 "[ETS programming (esp32-knx-ets / esp32-s3-knx-ets build)](#ets-programming-esp32-knx-ets--esp32-s3-knx-ets-build)".
+
+## Low-power setup and first pairing (esp32-s3-knx-ets only)
+
+> **Scope:** everything in this section applies **only** to the `esp32-s3-knx-ets`
+> environment, which is compiled with `-DNUKI_KNX_LOW_POWER` and
+> `board_build.f_cpu = 80000000L`. The classic `esp32-knx` and `esp32-knx-ets`
+> builds do **not** define `NUKI_KNX_LOW_POWER`: they have no GPIO4 strap, keep
+> WiFi and MQTT working in parallel as configured in NVS, and keep continuous
+> BLE scanning. Follow the normal [Configuration](#configuration) and
+> [ETS programming](#ets-programming-esp32-knx-ets--esp32-s3-knx-ets-build)
+> instructions for those two builds.
+
+The low-power `esp32-s3-knx-ets` target is a KNX-only bridge (average well under
+20 mA on the 29 V KNX bus including NCN51x0 current, ~9–14 mA target) for a Nuki
+Lock Ultra / 5th-gen lock over BLE, **without CPU light or deep sleep**. WiFi,
+MQTT and the Web UI are managed by a hardware strap on **GPIO4**.
+
+### GPIO4 WiFi / Web UI strap
+
+GPIO4 is **not** an ESP32-S3 ROM strapping pin. Firmware configures it as
+`INPUT_PULLUP` on every boot and reserves it in `Gpio::getDisabledPins()` so
+other GPIO assignments on this build cannot use it. Never assign GPIO4 to any
+other peripheral on this build.
+
+| GPIO4 level **at boot / reset** | Mode | WiFi | Web UI | MQTT | BLE + KNX |
+|---|---|---|---|---|---|
+| **LOW** (jumper GPIO4 → GND) | Setup / service | ON (STA with saved credentials; opens AP `NukiHub` if SSID or password missing) | **ON** (forced on) | **OFF** (forced off) | Runs once STA has an IP; continuous BLE scan while unpaired or connected |
+| **Open / HIGH** (no jumper, internal pull-up) | Normal low-power KNX | **OFF** (`disableNetwork = true`) | **OFF** | **OFF** | **ON** (idle BLE scan duty-cycled; KNX task runs normally) |
+
+- **Always change the jumper and then reboot (or power-cycle).** The strap is
+  read once per boot after the RTC state init; moving the jumper on a running
+  hub does nothing until the next boot.
+- **MQTT is OFF in both strap states.** `network->disableMqtt()` is called
+  unconditionally on this build. The "MQTT broker" item on the start-page setup
+  checklist therefore intentionally stays unmet, and **none of the `knx/*` MQTT
+  topics** (see [MQTT](#mqtt)) are published on this build.
+- **Web UI login / 302:** on fresh NVS both web username and password are empty,
+  so `doAuthentication()` lets everyone in without a login prompt. If you set a
+  web login and get an HTTP `302` redirect to `/`, that is normal (log in first).
+- **Web UI vs lock/KNX background tasks on strap LOW with STA:** once STA gets an
+  IP and `bleDone` is set, `processNukiTask()` runs normally. While STA has no
+  IP yet and `disableNetwork` is false, `processNukiTask()` returns early (stock
+  behavior) — so for BLE pairing prefer a working STA connection on strap LOW
+  (or strap HIGH for pure BLE+KNX operation once paired).
+
+### Step 1 — Reach the Web UI on strap LOW
+
+**Case A: WiFi STA credentials are already saved in NVS**
+
+1. Bridge **GPIO4 → GND**.
+2. Reboot / power on the hub.
+3. The hub joins your WiFi router in STA mode (`isApOpen()` is false). Find its
+   DHCP IP in your router (or serial log on `/dev/ttyACM0` at 115200 baud) and
+   open `http://<sta-ip>/`. No fallback AP is opened while SSID and password are
+   both non-empty.
+
+**Case B: fresh or erased NVS (no SSID or WiFi password saved)**
+
+`WifiDevice` only treats WiFi as configured when **both** SSID and password are
+non-empty; otherwise it logs `"No SSID or Wifi password saved, opening AP"`.
+
+1. Bridge **GPIO4 → GND** and boot. The hub opens **AP `NukiHub`** with password
+   **`NukiHubESP32`**. Connect your phone/PC to that WiFi network and browse to
+   **`http://192.168.4.1`**.
+2. Use the setup wizard (Step 1: "Set up a new hub" or "Restore a backup"; Step 2:
+   Network → select SSID; Step 3: Connect → enter WiFi password → **Connect**) to
+   save working **WiFi STA credentials**. (You can also set a web UI login if
+   you like.)
+3. **Do not try to pair the lock, set the Ultra PIN, or commission KNX while the
+   hub is in AP mode.** While `network->isApOpen()` is true, `main.cpp` forces
+   `lockEnabled = false` and `openerEnabled = false`: neither the lock wrapper
+   (`_nuki`) nor `knxBridge` is created, `nukiTask` is not started, and the
+   Credentials PIN handler rejects the save because `_nuki == nullptr`.
+4. After clicking **Connect**, let the hub reboot onto STA **still with GPIO4 →
+   GND bridged**. Reconnect your phone/PC to the same LAN and open
+   `http://<sta-ip>/` on the STA address. Now `isApOpen()` is false, the lock is
+   enabled (`preference_lock_enabled` defaults to `true` on first start), and
+   `_nuki` exists.
+
+If SSID and password are saved but the password is wrong, stock `WifiDevice`
+retries STA forever and does not open an AP fallback (and
+`preference_restart_on_disconnect` defaults to false). To recover you must
+erase NVS with esptool (`erase_region` on the `nvs` partition from
+`partitions.csv`, or `erase_flash`). **Erasing NVS also erases the ETS individual
+address, the ETS application download, and lock pairing**, because Arduino
+`EEPROM` lives in NVS — you will have to redo ETS commissioning afterwards.
+
+### Step 2 — Pair the Nuki Lock Ultra (strap LOW, STA Web UI)
+
+Do these steps **in this exact order**, all while **GPIO4 → GND** (strap LOW) and
+connected via the STA IP (`http://<sta-ip>/`):
+
+1. **Select Ultra in "Nuki Configuration" and Save / reboot**
+   - Open menu **"Nuki Configuration"** (`/get?page=nukicfg`) → **"Devices and
+     pairing"**.
+   - Check `LOCKENA` (**"Nuki Lock enabled"**) — already checked by default on a
+     fresh install.
+   - Set `LOCKTYPE` (**"Nuki Smart Lock"**) to **`"Ultra, Go or 5th generation"`**.
+   - Click **Save**. The page reports `"Configuration saved, reboot required to
+     apply some settings"`. **Reboot the hub** (power-cycle/reset) before the
+     next step.
+2. **Leave the Ultra side-effect settings at their defaults**
+   - Selecting Ultra automatically enables `LOCKENA`, Ultra/Gemini mode
+     (`GEMINIENA`), `REGAPP` ("Lock: Nuki Bridge is running alongside Nuki Hub
+     (needs re-pairing if changed)"), `offHybrid` and `hybridAct`.
+   - **Keep `REGAPP` enabled** for Ultra (Ultra does not support pure Bridge mode;
+     toggling it after pairing forces re-pairing). Keep `offHybrid`/`hybridAct`
+     untouched — even though they are true, the official MQTT/Thread/WiFi
+     connection is never established because MQTT is off (`getOffConnected()`
+     stays `false`), so `triggerLockAction()` always queues the action over
+     **direct BLE**. Hybrid-disconnect reboot is off by default
+     (`preference_hybrid_reboot_on_disconnect` = false), so there is no reboot
+     loop from MQTT being disconnected. This build intentionally uses BLE-only
+     control instead of the Thread/WiFi Hybrid mode recommended for Ultra in the
+     general README.
+3. **Enter the 6-digit Ultra PIN on "Credentials" and Save / reboot**
+   - Open menu **"Credentials"** (`/get?page=cred`), find **`NUKIPIN`** and enter
+     the lock's **6-digit PIN**. Click **Save** and let the hub reboot.
+   - The PIN is stored in `preference_lock_gemini_pin` and also written to the
+     lock stack at every boot by `NukiWrapper::initialize()` (Ultra PIN code).
+     Saving requires `_nuki != nullptr` and Gemini enabled — which is why it
+     must be done on STA mode, not on the open `NukiHub` AP.
+4. **Enable Bluetooth pairing on the Ultra in the official Nuki app**
+   - Nuki app → **Settings → Features & Configuration → Button and LED** → enable
+     **"Bluetooth pairing"**.
+5. **Put the Ultra into pairing mode**
+   - Press the button on the Ultra for a few seconds **until the LED ring lights
+     up and stays lit**.
+6. **Wait for automatic pairing and verify**
+   - While `!isPaired()`, the hub overrides BLE duty-cycling to continuous
+     scanning, discovers and pairs with the Ultra over BLE automatically.
+   - On successful pairing the hub saves the lock's Nuki ID automatically to
+     `preference_device_id_lock` (no need to type `1943546350` manually; verify
+     it matches your lock on the Info page).
+   - Confirm the Web UI shows **"Paired: Yes"**. Lock/unlock/unlatch ACL bits
+     default to allowed on first start (`aclPrefs` all `1`), so no ACL changes
+     are needed for KNX control unless you restricted them.
+
+If pairing keeps failing: verify `LOCKTYPE` is still `ultra` after the reboot,
+the PIN was accepted while on STA, the Ultra LED ring is still lit solidly
+(press again to re-open pairing mode), and `REGAPP` has not been changed since
+pairing.
+
+### Step 3 — Enable KNX and program with ETS (skip download if already commissioned)
+
+- On a fresh NVS, the KNX bridge itself is **disabled by default**. Open
+  **"KNX Configuration"** (`/get?page=knxcfg`), enable `KNXENA` (**"Enable KNX
+  bridge (nanoBCU on UART2)"**), check UART RX `GPIO16` / TX `GPIO17` (nanoBCU TX
+  → GPIO16, RX ← GPIO17) and click **Save** (the hub reboots). `knxTask` runs as
+  its own FreeRTOS task once the bridge is enabled and a lock or opener is
+  enabled in Web settings.
+- **Programming mode and LED on ESP32-S3-Zero:**
+  - Default programming button is **GPIO0** (`KNXPRGB`), i.e. the **BOOT**
+    button: each short press/release (active LOW, 50 ms debounce) **toggles**
+    KNX programming mode (not long-press, and **not** a factory reset). You can
+    also toggle programming mode from the "KNX Configuration" page itself.
+  - Default programming LED is **GPIO2** (`KNXPRGL`). The ESP32-S3-Zero's onboard
+    RGB LED is a WS2812 on **GPIO21**, which this firmware does not drive — so
+    **GPIO2 will not light an LED on the bare S3-Zero**. Watch `"Programming
+    mode"` on the KNX Configuration page (or wire an external LED to GPIO2), or
+    set `KNXPRGL` to empty / `-1` to disable the pin.
+- **Commission in ETS** (full details, group objects and parameters in
+  [ETS programming](#ets-programming-esp32-knx-ets--esp32-s3-knx-ets-build)):
+  import `nuki_hub_knx_ets.knxprod`, add the device on the TP line, assign its
+  individual address, link all 8 group objects (Action, Unlock, Unlatch,
+  Lock'n'Go; State, Binary locked, Door sensor, Battery), review the parameters
+  on the "General parameters" tab, enable programming mode, then download the
+  individual address and full application in ETS.
+  - **Before the first full ETS application download, the hub only answers in
+    programming mode and does NOT bridge telegrams** — the Web UI page shows
+    "Programmed with ETS: No". After the ETS download the hub restarts and
+    shows "Programmed with ETS: Yes". ETS owns the individual address, group
+    addresses and parameters from then on.
+  - **Keep `KNX_FLASH_SIZE=1024`** so the ETS application and individual address
+    persist in NVS across reboots.
+
+### Step 4 — Test on strap LOW, then run low-power on strap HIGH
+
+1. With **GPIO4 → GND still fitted** (WiFi + Web UI on, MQTT off), verify in the
+   serial log (`/dev/ttyACM0`, 115200) and on the Web UI that:
+   - the lock is **Paired: Yes** and the Ultra PIN works,
+   - ETS is configured (`Programmed with ETS: Yes`, expected individual address),
+   - a GroupValue_Write on the linked **Action** GA (or linked wall switch)
+     locks/unlocks the Ultra over BLE.
+2. **Remove the GPIO4 → GND jumper** so GPIO4 is open (internal pull-up → HIGH)
+   and **reboot**.
+3. Normal low-power behavior now applies: WiFi OFF, Web UI OFF (a browser
+   timeout/refused connection is expected), MQTT OFF, KNX TP active, lock
+   controlled over BLE with idle scan duty-cycling. Bridge GPIO4 → GND and reboot
+   again whenever you need Web UI access.
+
+### What saves power (and why CPU sleep is disabled)
+
+- **Idle BLE scan duty cycle:** 50 ms scan ON every 250 ms period (idle scan
+  interval/window is 40 ms). Scanning is forced continuous whenever any enabled
+  lock/opener is unpaired, currently connected over BLE, has a pending lock
+  action, or has queued commands — so pairing, connection and command delivery
+  are never delayed by duty-cycling. `connectBle()` disables scanning during
+  connect and re-enables it afterwards; duty-cycling pauses while scanning is
+  disabled. The 60 s BLE-beacon watchdog is unaffected by 50/250 ms cycling.
+- **Bluetooth modem sleep** mode 1 with main XTAL low-power clock
+  (`CONFIG_BT_CTRL_MODEM_SLEEP=y`, `CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y`,
+  `CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y`).
+- **CPU frequency 80 MHz** (`board_build.f_cpu = 80000000L` →
+  `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80`) instead of 240 MHz.
+- **WiFi off in normal operation** (strap HIGH/open sets `disableNetwork=true`);
+  when WiFi STA is running on strap LOW, WiFi modem sleep is enabled
+  (`WiFi.setSleep` in `WifiDevice`).
+- **No CPU light/deep sleep, no tickless idle, no `CONFIG_PM_ENABLE`:** the
+  OpenKNX TPUart `esp_timer` fires every 500 µs and logs `"Tick too slow"` if
+  delayed beyond ~1354 µs, and UART2 to the NCN51x0 has no hardware flow
+  control — CPU light-sleep wake latency corrupts KNX RX frames. Keep these off.
 
 ## Hardware
 
@@ -116,8 +332,12 @@ disable and `0..39` as valid GPIOs; not every number in `0..39` is broken out.
 
 ## Configuration
 
-Flash the `esp32-knx` build (`pio run -e esp32-knx`), pair the Nuki lock/opener
-and MQTT as usual, then open "KNX Configuration" in the web interface:
+For `esp32-knx` (manual, non-ETS build), flash the `esp32-knx` build
+(`pio run -e esp32-knx`), pair the Nuki lock/opener and MQTT as usual, then open
+"KNX Configuration" in the web interface. (For `esp32-s3-knx-ets` low-power
+setup and pairing, follow
+"[Low-power setup and first pairing](#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only)"
+above — MQTT is off there.)
 
 - **Enable KNX bridge**, individual address (e.g. `1.1.250`, must be unique on
   the bus), UART RX/TX pins.
@@ -221,9 +441,14 @@ copy/paste of the device, but downloads normally.
 1. **Import the product**: ETS → Catalog → Import → select
    `nuki_hub_knx_ets.knxprod`.
 2. **Prepare the hub**: pair the Nuki lock/opener and configure network/MQTT
-   as usual, then open "KNX Configuration": set the UART pins and the
+   as usual on `esp32-knx-ets` (classic ESP32) — for `esp32-s3-knx-ets` instead
+   do pairing and the Ultra PIN on strap LOW with WiFi STA + Web UI and **no
+   MQTT**, as described in
+   [Low-power setup and first pairing](#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only).
+   Then open "KNX Configuration": set the UART pins and the
    programming button/LED pins (defaults: UART2 RX GPIO16 / TX GPIO17, button
-   GPIO0 — the usual BOOT button, LED GPIO2 — the usual onboard LED; `-1`
+   GPIO0 — the usual BOOT button, LED GPIO2 — on classic ESP32 the usual onboard
+   LED, on ESP32-S3-Zero a bare pad since the RGB LED is on GPIO21; `-1`
    disables each; on ESP32-S3-Zero the UART pins and button are solder pads /
    BOOT button), enable the KNX bridge and Save (the hub reboots). Before the
    first ETS download the page shows "Programmed with ETS: No" and "Individual
@@ -314,10 +539,15 @@ Notes and limitations of the ETS variant:
 
 ## MQTT
 
+> **Not on low-power `esp32-s3-knx-ets`:** MQTT is forced OFF in both GPIO4
+> strap states on `esp32-s3-knx-ets` (`NUKI_KNX_LOW_POWER`), so none of the
+> topics below are published there. This section applies to `esp32-knx`,
+> `esp32-knx-ets`, or any build with MQTT enabled.
+
 Bridge state is published retained under the MQTT root path (`nukihub` by
 default): `knx/connected` (`1`/`0`), `knx/chip` (e.g. `NCN5130`) and
-`knx/baudRate` (e.g. `19200`). The `esp32-knx-ets` and `esp32-s3-knx-ets`
-builds additionally publish `knx/etsConfigured` (`1`/`0`), `knx/etsProgMode`
+`knx/baudRate` (e.g. `19200`). The `esp32-knx-ets` build (when MQTT is enabled)
+additionally publishes `knx/etsConfigured` (`1`/`0`), `knx/etsProgMode`
 (`1`/`0`) and `knx/individualAddress` (e.g. `1.1.250`; published once an
 individual address is assigned, even before the full application download;
 `0.0.0` only while no address is assigned, `0x0000` or `0xFFFF`).

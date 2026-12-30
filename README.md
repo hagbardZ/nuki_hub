@@ -194,12 +194,14 @@ Enable "Nuki Bridge is running alongside Nuki Hub" on the "Nuki Configuration" p
 Make sure "Bluetooth pairing" is enabled for the Nuki device by enabling this setting in the official Nuki App in "Settings" > "Features & Configuration" > "Button and LED".
 
 Before enabling pairing mode using the button on the Nuki Lock Ultra / Nuki Lock Go / Nuki Lock 5th gen Pro first setup Nuki Hub as follows:
-- Enable both "Nuki Lock enabled" and "Nuki Smartlock Ultra/Go/5th gen enabled" in the "Devices and pairing" section of the "Nuki Configuration" page and Save. Setting the "Nuki Smartlock Ultra/Go/5th gen enabled" will change multiple other NukiHub settings.
-- Input your 6-digit Nuki Lock Ultra/Go/5th gen PIN on the "Credentials" page and Save
+- Enable "Nuki Lock enabled" and set the "Nuki Smart Lock" dropdown (`LOCKTYPE`) to "Ultra, Go or 5th generation" in the "Devices and pairing" section of the "Nuki Configuration" page and Save (older firmware versions showed a separate "Nuki Smartlock Ultra/Go/5th gen enabled" checkbox instead of the dropdown). Selecting Ultra changes multiple other Nuki Hub settings automatically and requires a restart/reboot to apply.
+- Input your 6-digit Nuki Lock Ultra/Go/5th gen PIN on the "Credentials" page and Save (let the hub restart/reboot afterwards).
 - Press the button on the Nuki device for a few seconds until the LED ring lights up and remains lit.
-- It is **strongly** recommended(/mandatory) to setup and enable Hybrid mode over Thread/WiFi + official MQTT as Nuki Hub works best in Hybrid or Bridge mode and the Ultra/Go/5th gen Pro does not support Bridge mode
+- It is **strongly** recommended(/mandatory) to setup and enable Hybrid mode over Thread/WiFi + official MQTT as Nuki Hub works best in Hybrid or Bridge mode and the Ultra/Go/5th gen Pro does not support Bridge mode. **Exception — low-power `esp32-s3-knx-ets` KNX build:** this build runs BLE-only with MQTT OFF; pairing it via KNX still works because KNX commands go over BLE whenever the official MQTT connection is not connected (see below).
 
 When pairing is successful, the web interface should show "Paired: Yes".<br>
+
+> **`esp32-s3-knx-ets` low-power build:** do not try to pair from normal KNX-only mode — WiFi and Web UI are OFF then. Bridge **GPIO4 → GND** (strap LOW) and reboot to bring up WiFi + Web UI (MQTT stays OFF), then follow the full Ultra pairing procedure in [KNX.md — Low-power setup and first pairing](/KNX.md#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only). Selecting Ultra auto-enables the Hybrid/official settings, which stay inactive because MQTT is off; the hub uses BLE directly for KNX lock/unlock commands. Remove the GPIO4 jumper and reboot again after pairing to return to low-power KNX-only operation.
 
 ## Hybrid mode
 
@@ -208,7 +210,7 @@ See [hybrid mode](/HYBRID.md) for more information.
 
 ## KNX bridge (ESP32 / ESP32-S3 + OpenKNX nanoBCU, optional)
 
-With the dedicated `esp32-knx`, `esp32-knx-ets` and `esp32-s3-knx-ets` build variants, an ESP32-WROOM-32 or an ESP32-S3 (e.g. [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero)) talks directly to KNX TP1 through an [OpenKNX nanoBCU](https://github.com/OpenKNX/OpenKNX/wiki/NanoBCU) (NCN5120/NCN5121/NCN5130) wired to UART2, and bridges KNX group telegrams to the paired Nuki Lock/Opener (Bluetooth). MQTT and Home Assistant keep working in parallel. All other builds (ESP32-S3/C3/C5/C6/P4, ...) are unchanged and have no KNX support.
+With the dedicated `esp32-knx`, `esp32-knx-ets` and `esp32-s3-knx-ets` build variants, an ESP32-WROOM-32 or an ESP32-S3 (e.g. [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero)) talks directly to KNX TP1 through an [OpenKNX nanoBCU](https://github.com/OpenKNX/OpenKNX/wiki/NanoBCU) (NCN5120/NCN5121/NCN5130) wired to UART2, and bridges KNX group telegrams to the paired Nuki Lock/Opener (Bluetooth). On `esp32-knx` and `esp32-knx-ets`, MQTT and Home Assistant keep working in parallel. On `esp32-s3-knx-ets` (low-power `NUKI_KNX_LOW_POWER` build) MQTT is always OFF and WiFi/Web UI follow a GPIO4 strap (see below). All other builds (ESP32-S3/C3/C5/C6/P4, ...) are unchanged and have no KNX support.
 
 The TP data-link layer is the OpenKNX stack's TPUart layer ([OpenKNX/tpuart](https://github.com/OpenKNX/tpuart) 2.1.0, the same layer the OpenKNX `knx` stack's Bau07B0 uses on TP): it detects the NCN5120 baud rate (19200/38400 baud, 8E1), identifies the chip and handles repetitions/acknowledgement. In the manual `esp32-knx` build, group telegrams are handled directly — there is no ETS programming and no Bau07B0 group-object table. The individual address and the group addresses are configured in the Nuki Hub web interface ("KNX Configuration", see below); in ETS you only create the group addresses and link them to your switches/logic. On the bus the ESP32 acts as a plain KNX TP device with its configured individual address. For ETS programming instead, use `esp32-knx-ets` (`pio run -e esp32-knx-ets`, classic ESP32) or `esp32-s3-knx-ets` (`pio run -e esp32-s3-knx-ets`, ESP32-S3): they commission the hub like a regular KNX device (Bau07B0, OpenKNX `knx` stack), with the individual address, group addresses and parameters downloaded from ETS using the product file in `knxprod/`; see [KNX.md](/KNX.md).
 
@@ -258,7 +260,7 @@ esptool --chip esp32 -p /dev/ttyUSB0 erase_flash   # first flash only
 esptool --chip esp32 -p /dev/ttyUSB0 -b 460800 write-flash 0x0 nuki_hub_esp32-knx_factory.bin
 ```
 
-After flashing, pair the Nuki Lock/Opener and configure network/MQTT as usual (see "[Initial setup (Network and MQTT)](#initial-setup-network-and-mqtt)"), then open "KNX Configuration" (see below) and reboot once via that page.
+After flashing `esp32-knx` or `esp32-knx-ets`, pair the Nuki Lock/Opener and configure network/MQTT as usual (see "[Initial setup (Network and MQTT)](#initial-setup-network-and-mqtt)"), then open "KNX Configuration" (see below) and reboot once via that page. For `esp32-s3-knx-ets` (low-power build), do not configure MQTT; instead bridge GPIO4 to GND (strap LOW) and reboot, pair and set the Ultra PIN in the Web UI (see [KNX.md — Low-power setup and first pairing](/KNX.md#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only)), then remove the jumper and reboot.
 
 For the ETS-programmable variant, build and flash the `esp32-knx-ets` environment the same way (the merged-image commands above with `.pio/build/esp32-knx-ets/` paths instead of `.pio/build/esp32-knx/`):
 
@@ -274,6 +276,8 @@ pio run -t upload -e esp32-s3-knx-ets --upload-port /dev/ttyACM0
 ```
 
 If auto-reset does not enter download mode, hold BOOT (`GPIO0`) while connecting the Type-C cable first. For GUI flashers such as ESP-Flasher you can also flash the single merged image `.pio/build/esp32-s3-knx-ets/firmware.factory.bin` at offset `0x0`. Note that `pio_package_post.py` writes both `esp32-s3` and `esp32-s3-knx-ets` to the same `release/esp32s3/` directory — the last build overwrites `nuki_hub_esp32s3.bin` and friends. For release packaging, build the S3 updater first with `pio run -d updater -e updater_esp32-s3` so `updater/release/esp32s3/updater.bin` exists; otherwise `pio_package_post.py` fails copying the updater.
+
+**`esp32-s3-knx-ets` low-power strap and NVS-preserving updates:** `pio run -t upload` updates only the application and keeps NVS intact (ETS individual address and ETS application download, WiFi credentials, lock pairing), whereas flashing the `0x0` factory image after erasing flash (or erasing NVS) wipes all of them (Arduino EEPROM lives in NVS). On this build **GPIO4 is a reserved WiFi/Web UI strap** (`INPUT_PULLUP`, internal pull-up): with **GPIO4 bridged to GND (LOW) at boot**, WiFi STA and the Web UI are enabled (fresh NVS opens AP `NukiHub`, password `NukiHubESP32`, `http://192.168.4.1`); with **GPIO4 open/HIGH at boot**, WiFi and Web UI are OFF and only KNX + BLE run. **MQTT is OFF in both states**, and Ultra pairing / the 6-digit Ultra PIN / KNX setup must be done in the Web UI on strap LOW (never while the `NukiHub` AP is open). Always remove the jumper and reboot to return to low-power mode. Full procedure: [KNX.md — Low-power setup and first pairing](/KNX.md#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only). Also note GPIO2 (default `KNXPRGL`) is a bare pad on the S3-Zero — the onboard WS2812 RGB LED is on GPIO21 and does not indicate KNX programming mode.
 
 Then create the `.knxprod` product file from `knxprod/nuki_hub_knx_ets.xml` with OpenKNXproducer or Kaenx-Creator on a machine with ETS installed, import it into the ETS catalog, and commission the device from ETS (individual address, group-address links, parameters); see [KNX.md](/KNX.md) and [`knxprod/README.md`](/knxprod/README.md) for the full instructions. Both ETS builds use the same nanoBCU wiring and the same `.knxprod` product file; only the UART pins and programming button/LED pins are configured in the web interface.
 
@@ -308,6 +312,7 @@ In the ETS builds (`esp32-knx-ets`, `esp32-s3-knx-ets`), `ActionPolarity`, the a
 - Standard TP frames only. Telegrams this bridge sends are short DPT1/DPT5 standard frames; incoming extended frames are ignored.
 - The `esp32-knx` build handles group telegrams only — no point-to-point/transport layer, no ETS programming, no KNX IP. The own individual address is only used as the source address and for acknowledgement of individual telegrams. The separate `esp32-knx-ets` build (same hardware) is ETS-programmable instead: it runs the full OpenKNX `knx` stack (Bau07B0) and ETS assigns the individual address and downloads group addresses/parameters using the product file in `knxprod/`; see [KNX.md](/KNX.md).
 - `esp32-knx` and `esp32-knx-ets` target the classic ESP32 (ESP32-WROOM-32); `esp32-s3-knx-ets` targets ESP32-S3 boards with 4 MB flash and Quad SPI PSRAM such as the Waveshare ESP32-S3-Zero. All other chips keep using their regular builds without KNX support.
+- `esp32-s3-knx-ets` is a low-power KNX-only build: MQTT is always OFF, WiFi/Web UI are only on when GPIO4 is low (GPIO4 → GND) at boot (open/HIGH = KNX + BLE only, Web UI off), BLE scanning is duty-cycled when idle, CPU runs at 80 MHz with BLE modem sleep, and CPU light/deep sleep is not used (to protect the 500 µs TPUart tick and UART2).
 
 See [KNX.md](/KNX.md) for the same information in a standalone page.
 

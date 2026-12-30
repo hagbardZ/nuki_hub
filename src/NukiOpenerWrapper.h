@@ -72,6 +72,8 @@ public:
 
     const NukiOpener::OpenerState& keyTurnerState();
     const bool isPaired() const;
+    bool isBleConnected() { return _nukiOpener.isConnected(); }
+    bool hasPendingLockAction() const { return (int)_nextLockAction != 0xff; }
     const bool hasKeypad() const;
     uint8_t configUnknownBytes(unsigned char* dst, uint8_t maxLen) const;
     uint8_t advancedConfigUnknownBytes(unsigned char* dst, uint8_t maxLen) const;

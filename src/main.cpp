@@ -1325,6 +1325,18 @@ void processNukiTask()
 
     if(bleScannerStarted)
     {
+#if defined(NUKI_KNX_LOW_POWER) && !defined(NUKI_HUB_UPDATER)
+        bool continuous = false;
+        if (lockEnabled && nuki != nullptr)
+        {
+            continuous = !nuki->isPaired() || nuki->isBleConnected() || nuki->hasPendingLockAction() || nuki->hasQueuedCommands();
+        }
+        if (!continuous && openerEnabled && nukiOpener != nullptr)
+        {
+            continuous = !nukiOpener->isPaired() || nukiOpener->isBleConnected() || nukiOpener->hasPendingLockAction() || nukiOpener->hasQueuedCommands();
+        }
+        bleScanner->setScanDutyCycle(continuous ? 0 : 50, continuous ? 0 : 250);
+#endif
         bleScanner->update();
         nukiTaskWake.wait(20);
     }
@@ -1509,6 +1521,9 @@ void setupTasks(bool ota)
     uint8_t espCores = info.cores;
     Log->print("Cores: ");
     Log->println(espCores);
+#if defined(NUKI_KNX_LOW_POWER) && !defined(NUKI_HUB_UPDATER)
+    Log->printf("CPU frequency: %u MHz\r\n", (unsigned)getCpuFrequencyMhz());
+#endif
 
     if(ota)
     {
@@ -1712,6 +1727,21 @@ void setup()
         ethCriticalFailure = false;
     }
 
+#if defined(NUKI_KNX_LOW_POWER) && !defined(NUKI_HUB_UPDATER)
+    pinMode(KNX_WIFI_STRAP_GPIO, INPUT_PULLUP);
+    delay(2);
+    if (digitalRead(KNX_WIFI_STRAP_GPIO) == LOW)
+    {
+        disableNetwork = false;
+        forceEnableWebServer = true;
+    }
+    else
+    {
+        disableNetwork = true;
+        forceEnableWebServer = false;
+    }
+#endif
+
     //determine if an OTA update was requested
     if((partitionType==1 && preferences->getString(preference_ota_updater_url, "").length() > 0) || (partitionType==2 && preferences->getString(preference_ota_main_url, "").length() > 0))
     {
@@ -1781,6 +1811,9 @@ void setup()
 
     network = new NukiNetwork(preferences, gpio, CharBuffer::get(), buffer_size, importExport);
     network->initialize();
+#if defined(NUKI_KNX_LOW_POWER) && !defined(NUKI_HUB_UPDATER)
+    network->disableMqtt();
+#endif
 
     lockEnabled = preferences->getBool(preference_lock_enabled);
     openerEnabled = preferences->getBool(preference_opener_enabled);
@@ -1803,6 +1836,9 @@ void setup()
         // https://developer.nuki.io/t/bluetooth-specification-questions/1109/27
         bleScanner->initialize("NukiHub", true, 40, 40);
         bleScanner->setScanDuration(0);
+#if defined(NUKI_KNX_LOW_POWER) && !defined(NUKI_HUB_UPDATER)
+        bleScanner->setScanDutyCycle(50, 250);
+#endif
         bleScannerStarted = true;
     }
 

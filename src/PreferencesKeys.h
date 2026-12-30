@@ -12,6 +12,10 @@
 #include <WiFi.h>
 #endif
 
+#if defined(NUKI_KNX_LOW_POWER) && !defined(KNX_WIFI_STRAP_GPIO)
+#define KNX_WIFI_STRAP_GPIO 4
+#endif
+
 //CHANGE REQUIRES REBOOT TO TAKE EFFECT
 //NETWORK RELATED
 #define preference_ip_dhcp_enabled (char*)"dhcpena"

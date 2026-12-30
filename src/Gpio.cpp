@@ -337,6 +337,10 @@ const std::vector<int> Gpio::getDisabledPins() const
 {
     std::vector<int> disabledPins;
 
+#if defined(NUKI_KNX_LOW_POWER)
+    disabledPins.push_back(KNX_WIFI_STRAP_GPIO);
+#endif
+
     if (_preferences->getBool(preference_cred_bypass_boot_btn_enabled, false))
     {
         disabledPins.push_back(BOOT_BUTTON_GPIO);

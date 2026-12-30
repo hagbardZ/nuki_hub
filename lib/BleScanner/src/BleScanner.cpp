@@ -55,7 +55,39 @@ void Scanner::initialize(const std::string& deviceName, const bool wantDuplicate
 }
 
 void Scanner::update() {
-  if (!scanningEnabled || bleScan->isScanning()) {
+  if (!scanningEnabled || bleScan == nullptr) {
+    return;
+  }
+
+  if (_dutyOnMs > 0 && _dutyPeriodMs > _dutyOnMs) {
+    if (_dutyScanOn) {
+      if (!bleScan->isScanning()) {
+        _dutyScanOn = false;
+        _dutyPhaseStartMs = millis();
+      } else if ((uint32_t)(millis() - _dutyPhaseStartMs) >= _dutyOnMs) {
+        bleScan->stop();
+        _dutyScanOn = false;
+        _dutyPhaseStartMs = millis();
+      }
+      return;
+    }
+
+    if ((uint32_t)(millis() - _dutyPhaseStartMs) >= (_dutyPeriodMs - _dutyOnMs)) {
+      if (!bleScan->isScanning()) {
+        bleScan->setMaxResults(0);
+        #ifndef BLESCANNER_USE_LATEST_NIMBLE
+        bleScan->start(_dutyOnMs, nullptr, false);
+        _dutyScanOn = bleScan->isScanning();
+        #else
+        _dutyScanOn = bleScan->start(_dutyOnMs, false, false);
+        #endif
+      }
+      _dutyPhaseStartMs = millis();
+    }
+    return;
+  }
+
+  if (bleScan->isScanning()) {
     return;
   }
 
@@ -75,6 +107,37 @@ void Scanner::update() {
 void Scanner::enableScanning(bool enable) {
   scanningEnabled = enable;
   if (!enable) {
+    _dutyScanOn = false;
+    if (bleScan != nullptr) {
+      bleScan->stop();
+    }
+  } else {
+    _dutyScanOn = false;
+    _dutyPhaseStartMs = (_dutyOnMs > 0 && _dutyPeriodMs > _dutyOnMs) ? (millis() - (_dutyPeriodMs - _dutyOnMs)) : millis();
+  }
+}
+
+void Scanner::setScanDutyCycle(const uint32_t onMs, const uint32_t periodMs) {
+  const bool enabled = (onMs > 0 && periodMs > onMs);
+  if (!enabled) {
+    if (_dutyOnMs > 0) {
+      _dutyOnMs = 0;
+      _dutyPeriodMs = 0;
+      _dutyScanOn = false;
+      _dutyPhaseStartMs = millis();
+    }
+    return;
+  }
+
+  if (_dutyOnMs == onMs && _dutyPeriodMs == periodMs) {
+    return;
+  }
+
+  _dutyOnMs = onMs;
+  _dutyPeriodMs = periodMs;
+  _dutyScanOn = false;
+  _dutyPhaseStartMs = millis();
+  if (bleScan != nullptr && bleScan->isScanning()) {
     bleScan->stop();
   }
 }

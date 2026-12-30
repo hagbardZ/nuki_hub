@@ -38,8 +38,21 @@ are static at runtime; runtime control would require additional group objects.
 KNX-only configuration (without the web interface) is therefore only partial:
 the TP-UART pins and programming button/LED pins must already work before the
 first ETS download (firmware defaults: UART2 RX GPIO16 / TX GPIO17, button
-GPIO0, LED GPIO2, KNX bridge `_enabled=false`), and BLE pairing/Nuki ID plus
-WiFi/MQTT credentials still need a local path (web, serial, or physical button).
+GPIO0, LED GPIO2, KNX bridge `_enabled=false`), and BLE pairing/Nuki ID still
+need a local path. For `esp32-knx-ets` (classic ESP32) that path is the usual
+web interface with network/MQTT credentials as usual. For the low-power
+`esp32-s3-knx-ets` build (`NUKI_KNX_LOW_POWER`), MQTT is always OFF and WiFi /
+Web UI are enabled only when **GPIO4 is bridged to GND (strap LOW) at boot**
+(WiFi STA + Web UI, or AP `NukiHub` on fresh NVS — use the AP only to save WiFi
+STA credentials, then use the STA IP, because lock pairing and the Ultra PIN
+are disabled while the AP is open). Pair the Ultra and set its PIN in the Web
+UI on strap LOW, enable `KNXENA` ("Enable KNX bridge (nanoBCU on UART2)") in
+"KNX Configuration", then remove the GPIO4 jumper and reboot for low-power
+KNX-only operation. Full step-by-step procedure:
+[KNX.md — Low-power setup and first pairing](../KNX.md#low-power-setup-and-first-pairing-esp32-s3-knx-ets-only).
+Also note the programming LED default GPIO2 is not the onboard RGB LED of the
+ESP32-S3-Zero (WS2812 on GPIO21), so use the Web UI programming-mode status or
+the BOOT button (`GPIO0`) to confirm programming mode.
 
 ## Prerequisites
 

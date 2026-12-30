@@ -64,6 +64,8 @@ class Scanner : public Publisher, BLEAdvertisedDeviceCallbacks {
      */
     void enableScanning(bool enable);
 
+    void setScanDutyCycle(const uint32_t onMs, const uint32_t periodMs);
+
     /**
      * @brief Subscribe to the scanner and receive results
      *
@@ -99,6 +101,10 @@ class Scanner : public Publisher, BLEAdvertisedDeviceCallbacks {
     std::vector<Subscriber*> subscribers;
     uint16_t scanErrors = 0;
     bool scanningEnabled = true;
+    uint32_t _dutyOnMs = 0;
+    uint32_t _dutyPeriodMs = 0;
+    uint32_t _dutyPhaseStartMs = 0;
+    bool _dutyScanOn = false;
 };
 
 } // namespace BleScanner
